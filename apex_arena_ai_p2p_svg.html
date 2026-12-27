@@ -1,0 +1,1290 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Apex Arena — AI 對弈場</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0e0f12;
+      --surface: #16181d;
+      --surface-2: #1e2128;
+      --border: #2b2f3a;
+      --text: #ecebe6;
+      --muted: #9498a4;
+      --gold: #d8b45a;
+      --gold-dim: rgba(216, 180, 90, 0.16);
+      --green: #4ade80;
+      --red: #f87171;
+      --sq-light: #e5e4d7;
+      --sq-dark: #748b60;
+      --sq-last: rgba(226, 200, 74, 0.48);
+      --sq-check: rgba(220, 38, 38, 0.52);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.5 'Inter', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+
+    /* 頂部標題列 */
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(14, 15, 18, 0.92);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .header-inner {
+      max-width: 1120px;
+      margin: auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      font-size: 17px;
+      margin: 0;
+      color: var(--gold);
+      letter-spacing: 0.3px;
+    }
+    .badge {
+      font: 500 11px 'JetBrains Mono', monospace;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.live {
+      color: var(--green);
+      border-color: rgba(74, 222, 128, 0.35);
+      background: rgba(74, 222, 128, 0.08);
+    }
+
+    /* 主容器兩欄配置 */
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 18px 16px 32px;
+      display: grid;
+      gap: 20px;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      align-items: start;
+    }
+
+    /* 左側棋盤舞台 */
+    .stage {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+    }
+    .player-bar {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .player-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .color-dot.w { background: #f8fafc; border: 1px solid #94a3b8; }
+    .color-dot.b { background: #1e293b; border: 1px solid #64748b; }
+    .player-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .think-ms {
+      font: 500 12px 'JetBrains Mono', monospace;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    /* 8x8 棋盤 */
+    #board {
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 1;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.75);
+      user-select: none;
+    }
+    .sq {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--sq-dark);
+    }
+    .sq.l { background: var(--sq-light); }
+    .sq.m::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--sq-last);
+      pointer-events: none;
+    }
+    .sq.chk::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--sq-check);
+      pointer-events: none;
+    }
+    .sq svg {
+      width: 86%;
+      height: 86%;
+      position: relative;
+      z-index: 2;
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+    }
+    .coord {
+      position: absolute;
+      font: 600 10px 'JetBrains Mono', monospace;
+      pointer-events: none;
+      z-index: 3;
+      opacity: 0.78;
+    }
+    .coord.rank { top: 2px; left: 4px; }
+    .coord.file { bottom: 2px; right: 4px; }
+    .sq.l .coord { color: #5c704c; }
+    .sq:not(.l) .coord { color: #e5e4d7; }
+
+    /* 棋盤下方狀態與回放列 */
+    .stage-controls {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .nav-group { display: flex; gap: 4px; align-items: center; }
+    #status {
+      width: 100%;
+      max-width: 560px;
+      margin: 0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    /* 棋譜卡片 */
+    .moves-panel {
+      width: 100%;
+      max-width: 560px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .moves-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    #moveList {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: 112px;
+      overflow-y: auto;
+      font: 12px 'JetBrains Mono', monospace;
+    }
+    .mv-btn {
+      padding: 3px 6px;
+      min-height: auto;
+      font-size: 12px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid transparent;
+      color: var(--text);
+    }
+    .mv-btn.active {
+      border-color: var(--gold);
+      background: var(--gold-dim);
+      color: var(--gold);
+    }
+
+    /* 右側控制面板 */
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gold);
+      margin: 0 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .row + .row { margin-top: 8px; }
+
+    button, input, select, textarea {
+      font: inherit;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+      transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+    }
+    button {
+      min-height: 36px;
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 13px;
+    }
+    button:hover:not(:disabled) {
+      border-color: #4b5263;
+      background: #272b35;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--gold);
+      color: #111;
+      border-color: var(--gold);
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #e5c36b;
+      border-color: #e5c36b;
+    }
+    button.danger {
+      color: var(--red);
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+    button.sm {
+      min-height: 28px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    input[type=file] {
+      width: 100%;
+      padding: 6px;
+      font-size: 12px;
+    }
+    textarea {
+      width: 100%;
+      margin-top: 6px;
+      font: 12px 'JetBrains Mono', monospace;
+      resize: vertical;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .score-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      font: 600 15px 'JetBrains Mono', monospace;
+    }
+    #log {
+      margin-top: 8px;
+      max-height: 170px;
+      overflow-y: auto;
+      font: 12px/1.55 'JetBrains Mono', monospace;
+      white-space: pre-wrap;
+      color: #c8ccd6;
+      background: #101216;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    /* Toast 提示 */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #1e2128;
+      border: 1px solid var(--gold);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 50;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    iframe { display: none; }
+
+    @media (max-width: 820px) {
+      main { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <h1>Apex Arena — AI 對弈場</h1>
+        <span id="connBadge" class="badge">單機模式</span>
+      </div>
+      <div class="row">
+        <button id="soundBtn" class="sm" type="button">🔊 音效：開</button>
+        <button id="flipBtn" class="sm" type="button">⇅ 翻轉棋盤</button>
+        <button id="sample" class="sm" type="button">⬇ 下載範例 AI</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 左側：棋盤與棋譜回放 -->
+    <section class="stage">
+      <div class="player-bar">
+        <div class="player-info">
+          <span id="topDot" class="color-dot b"></span>
+          <span id="topName" class="player-name">AI 乙（黑）</span>
+        </div>
+        <span id="topThink" class="think-ms">-- ms</span>
+      </div>
+
+      <div id="board"></div>
+
+      <div class="player-bar">
+        <div class="player-info">
+          <span id="botDot" class="color-dot w"></span>
+          <span id="botName" class="player-name">AI 甲（白）</span>
+        </div>
+        <span id="botThink" class="think-ms">-- ms</span>
+      </div>
+
+      <p id="status">請雙方上傳或貼上 AI（.js 檔），不上傳則使用內建範例 AI。</p>
+
+      <div class="stage-controls">
+        <div class="nav-group">
+          <button id="navFirst" class="sm" type="button" title="回到開局">|&lt;</button>
+          <button id="navPrev" class="sm" type="button" title="上一步">&lt;</button>
+          <button id="navNext" class="sm" type="button" title="下一步">&gt;</button>
+          <button id="navLast" class="sm" type="button" title="跳至最新">&gt;|</button>
+        </div>
+        <span id="plyLabel" class="think-ms">步數 0 / 0</span>
+        <button id="pgn" class="sm" type="button">⬇ 下載 PGN</button>
+      </div>
+
+      <div class="moves-panel">
+        <div class="moves-header">
+          <span>本局棋譜（點擊可檢視任意步數）</span>
+          <span id="followTag">跟隨最新</span>
+        </div>
+        <div id="moveList"></div>
+      </div>
+    </section>
+
+    <!-- 右側：連線房間、雙方 AI 設定、對局控制與日誌 -->
+    <aside>
+      <!-- 1. P2P 即時連線房間 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🌐 雙人同步房間（P2P）</span>
+        </div>
+        <div class="row">
+          <button id="hostBtn" type="button" class="primary" style="flex:1">建立房間 (甲)</button>
+          <button id="copyRoomBtn" type="button" disabled>複製連結</button>
+        </div>
+        <div class="row">
+          <input type="text" id="joinId" placeholder="貼上房主房間 ID" style="flex:1;min-width:0">
+          <button id="joinBtn" type="button">加入 (乙)</button>
+        </div>
+        <div id="roomStatus" class="hint">建立房間並傳連結給朋友，雙方即可同步看到即時棋盤。</div>
+      </div>
+
+      <!-- 2. AI 甲 -->
+      <div class="card">
+        <div class="card-title">
+          <span>AI 甲（第 1 局執白）</span>
+          <button id="test0" type="button" class="sm">測試 AI</button>
+        </div>
+        <input type="file" id="f0" accept=".js">
+        <div class="row" style="margin-top:6px">
+          <select id="preset0" style="width:100%;font-size:12px">
+            <option value="sample">內建預設：隨機吃子 AI</option>
+            <option value="minimax">內建進階：Minimax 評估 AI</option>
+          </select>
+        </div>
+        <input type="url" id="u0" placeholder="或貼上 .js 連結 (GitHub Raw / Gist)" style="width:100%;margin-top:6px;font-size:12px">
+        <details>
+          <summary>或直接貼上程式碼</summary>
+          <textarea id="c0" rows="4" placeholder="function chooseMove(fen, legalMoves, info) { ... }"></textarea>
+        </details>
+      </div>
+
+      <!-- 3. AI 乙 -->
+      <div class="card">
+        <div class="card-title">
+          <span>AI 乙（第 1 局執黑）</span>
+          <button id="test1" type="button" class="sm">測試 AI</button>
+        </div>
+        <input type="file" id="f1" accept=".js">
+        <div class="row" style="margin-top:6px">
+          <select id="preset1" style="width:100%;font-size:12px">
+            <option value="minimax">內建進階：Minimax 評估 AI</option>
+            <option value="sample">內建預設：隨機吃子 AI</option>
+          </select>
+        </div>
+        <input type="url" id="u1" placeholder="或貼上 .js 連結 (GitHub Raw / Gist)" style="width:100%;margin-top:6px;font-size:12px">
+        <details>
+          <summary>或直接貼上程式碼</summary>
+          <textarea id="c1" rows="4" placeholder="function chooseMove(fen, legalMoves, info) { ... }"></textarea>
+        </details>
+      </div>
+
+      <!-- 4. 比賽參數與控制 -->
+      <div class="card">
+        <div class="card-title"><span>⚔️ 比賽控制</span></div>
+        <div class="row" style="font-size:12px">
+          <label>限時 <input type="number" id="limit" value="1000" min="50" max="15000" style="width:74px"> ms</label>
+          <label>局數 <input type="number" id="games" value="2" min="1" max="50" style="width:52px"></label>
+          <label>速度
+            <select id="delay">
+              <option value="450">慢</option>
+              <option value="150" selected>正常</option>
+              <option value="0">極速</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="start" class="primary" type="button" style="flex:1">▶ 開始比賽</button>
+          <button id="stop" class="danger" type="button">■ 停止</button>
+        </div>
+        <div class="score-box" style="margin-top:10px">
+          <span id="score">甲 0 － 0 乙</span>
+          <span id="wdl" style="font-size:11px;color:var(--muted)">0勝 0和 0敗</span>
+        </div>
+        <div id="log"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast"></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script>
+  // =========================================================================
+  // 1. 基礎工具、Toast、音效與高對比 SVG 棋子
+  // =========================================================================
+  const $ = id => document.getElementById(id);
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  // 安全複製（相容 iFrame 與所有瀏覽器）
+  function copyText(text, okMsg) {
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(okMsg);
+      } catch {
+        showToast('請手動複製日誌中的連結');
+      }
+      ta.remove();
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(() => showToast(okMsg)).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  // Web Audio 落子音效
+  let soundOn = true, audioCtx = null;
+  function playSound(kind = 'move') {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      if (kind === 'capture') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(70, now + 0.08);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      } else if (kind === 'check') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(320, now + 0.13);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(85, now + 0.05);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      }
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch {}
+  }
+
+  function pieceSVG(color, type) {
+    const isW = color === 'w';
+    const fill = isW ? '#faf9f5' : '#1f2229';
+    const stroke = isW ? '#1f2229' : '#e2e5ec';
+    const inner = isW ? '#1f2229' : '#cbd2df';
+    const s = {
+      p: `<path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>`,
+      r: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3M31 17v12.5H14V17M31 29.5l1.5 2.5h-20l1.5-2.5"/></g>`,
+      n: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"/><circle cx="15" cy="15.5" r="1.2" fill="${inner}" stroke="none"/></g>`,
+      b: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" fill="none" stroke="${inner}" stroke-width="1.4"/></g>`,
+      q: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/></g>`,
+      k: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" fill="none"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0" fill="none" stroke="${inner}" stroke-width="1.3"/></g>`
+    };
+    return `<svg viewBox="0 0 45 45">${s[type] || ''}</svg>`;
+  }
+
+  // =========================================================================
+  // 2. 內建範例 AI（隨機吃子 & 2 層 Alpha-Beta Minimax）
+  // =========================================================================
+  const PRESET_AI = {
+    sample: `// 必須定義 chooseMove，回傳合法著法（SAN 如 "Nf3"，或 UCI 如 "g1f3"）
+// info = { color:'w'|'b', timeLimit:毫秒, history:[SAN...] }；可直接用 new Chess(fen)
+function chooseMove(fen, legalMoves, info) {
+  const mate = legalMoves.find(m => m.includes('#'));
+  if (mate) return mate;
+  const captures = legalMoves.filter(m => m.includes('x'));
+  const pool = captures.length ? captures : legalMoves;
+  return pool[Math.floor(Math.random() * pool.length)];
+}`,
+    minimax: `// 進階範例：2 層 Alpha-Beta 剪枝 + 子力與中心控制評估
+function chooseMove(fen, legalMoves, info) {
+  const VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+  const CENTER = new Set(['d4', 'e4', 'd5', 'e5']);
+  const game = new Chess(fen);
+  const myColor = info.color;
+
+  function evalBoard(c) {
+    if (c.in_checkmate()) return c.turn() === myColor ? -99999 : 99999;
+    if (c.in_draw()) return 0;
+    let score = 0;
+    const b = c.board();
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const p = b[r][f];
+        if (!p) continue;
+        const sq = 'abcdefgh'[f] + (8 - r);
+        const v = VAL[p.type] + (CENTER.has(sq) ? 25 : 0);
+        score += (p.color === myColor ? v : -v);
+      }
+    }
+    return score;
+  }
+
+  function alphabeta(c, depth, alpha, beta, maximizing) {
+    if (depth === 0 || c.game_over()) return evalBoard(c);
+    const moves = c.moves();
+    if (maximizing) {
+      let best = -1e9;
+      for (const m of moves) {
+        c.move(m);
+        best = Math.max(best, alphabeta(c, depth - 1, alpha, beta, false));
+        c.undo();
+        alpha = Math.max(alpha, best);
+        if (beta <= alpha) break;
+      }
+      return best;
+    } else {
+      let best = 1e9;
+      for (const m of moves) {
+        c.move(m);
+        best = Math.min(best, alphabeta(c, depth - 1, alpha, beta, true));
+        c.undo();
+        beta = Math.min(beta, best);
+        if (beta <= alpha) break;
+      }
+      return best;
+    }
+  }
+
+  const moves = game.moves();
+  let bestVal = -1e9, bestMoves = [moves[0]];
+  for (const m of moves) {
+    game.move(m);
+    const v = alphabeta(game, 1, -1e9, 1e9, false);
+    game.undo();
+    if (v > bestVal) { bestVal = v; bestMoves = [m]; }
+    else if (v === bestVal) bestMoves.push(m);
+  }
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+}`
+  };
+
+  // =========================================================================
+  // 3. 隔離沙盒（iframe sandbox + CSP + Blob Worker + 強制 terminate）
+  // =========================================================================
+  const HARNESS = `
+importScripts('https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js');
+self.onmessage = async e => {
+  const t0 = performance.now();
+  try {
+    const d = e.data;
+    const move = await chooseMove(d.fen, d.moves, d.info);
+    postMessage({ move, ms: Math.round(performance.now() - t0) });
+  } catch (err) {
+    postMessage({ error: String(err), ms: Math.round(performance.now() - t0) });
+  }
+};
+postMessage({ ready: true });`;
+
+  const FRAME = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: https://cdnjs.cloudflare.com; worker-src blob:"><script>
+let w, url;
+onmessage = e => {
+  if (e.data.kill) {
+    if (w) { w.terminate(); w = null; }
+    if (url) { URL.revokeObjectURL(url); url = null; }
+    return;
+  }
+  if (e.data.code !== undefined) {
+    if (w) w.terminate();
+    url = URL.createObjectURL(new Blob([e.data.code], { type: 'text/javascript' }));
+    w = new Worker(url);
+    w.onmessage = m => parent.postMessage(m.data, '*');
+    w.onerror = m => parent.postMessage({ error: m.message }, '*');
+  } else if (w) {
+    w.postMessage(e.data);
+  }
+};<\/script>`;
+
+  function makeBot(code) {
+    const f = document.createElement('iframe');
+    f.sandbox = 'allow-scripts';
+    f.srcdoc = FRAME;
+    let waiting = null;
+    const onMsg = e => { if (e.source === f.contentWindow && waiting) waiting(e.data); };
+    addEventListener('message', onMsg);
+
+    const ask = (msg, ms) => new Promise(res => {
+      const t = setTimeout(() => done({ error: `超過限時 ${ms}ms`, ms }), ms);
+      const done = d => { clearTimeout(t); waiting = null; res(d); };
+      waiting = done;
+      f.contentWindow.postMessage(msg, '*');
+    });
+    const loaded = new Promise(r => f.onload = r);
+    document.body.append(f);
+
+    return {
+      boot: async () => { await loaded; return ask({ code: HARNESS + '\n' + code }, 5000); },
+      move: (d, ms) => ask(d, ms),
+      kill: () => {
+        try { f.contentWindow && f.contentWindow.postMessage({ kill: true }, '*'); } catch {}
+        removeEventListener('message', onMsg);
+        f.remove();
+      }
+    };
+  }
+
+  // =========================================================================
+  // 4. 棋盤渲染、步數歷史與回放控制
+  // =========================================================================
+  let flipped = false;
+  let followLatest = true;
+  let viewIndex = 0;
+  let timeline = [{ fen: START_FEN, last: null, san: '', ms: 0 }];
+  let whiteLabel = 'AI 甲（白）', blackLabel = 'AI 乙（黑）';
+  let lastWhiteMs = '--', lastBlackMs = '--';
+  let run = 0, pgns = [];
+
+  function updatePlayerBars() {
+    const topIsW = flipped;
+    $('topDot').className = 'color-dot ' + (topIsW ? 'w' : 'b');
+    $('botDot').className = 'color-dot ' + (topIsW ? 'b' : 'w');
+    $('topName').textContent = topIsW ? whiteLabel : blackLabel;
+    $('botName').textContent = topIsW ? blackLabel : whiteLabel;
+    $('topThink').textContent = (topIsW ? lastWhiteMs : lastBlackMs) + ' ms';
+    $('botThink').textContent = (topIsW ? lastBlackMs : lastWhiteMs) + ' ms';
+  }
+
+  function renderBoardAt(idx) {
+    const item = timeline[idx] || timeline[0];
+    const c = new Chess(item.fen);
+    const grid = c.board();
+    const inCheck = c.in_check();
+    const turn = c.turn();
+    const last = item.last;
+
+    const cells = [];
+    for (let rIdx = 0; rIdx < 8; rIdx++) {
+      for (let cIdx = 0; cIdx < 8; cIdx++) {
+        const r = flipped ? 7 - rIdx : rIdx;
+        const f = flipped ? 7 - cIdx : cIdx;
+        const sq = 'abcdefgh'[f] + (8 - r);
+        const p = grid[r][f];
+        const isLight = (r + f) % 2 === 0;
+        let cls = 'sq' + (isLight ? ' l' : '');
+        if (last && (last.from === sq || last.to === sq)) cls += ' m';
+        if (inCheck && p && p.type === 'k' && p.color === turn) cls += ' chk';
+
+        const rankHtml = cIdx === 0 ? `<span class="coord rank">${8 - r}</span>` : '';
+        const fileHtml = rIdx === 7 ? `<span class="coord file">${'abcdefgh'[f]}</span>` : '';
+        cells.push(`<div class="${cls}">${rankHtml}${fileHtml}${p ? pieceSVG(p.color, p.type) : ''}</div>`);
+      }
+    }
+    $('board').innerHTML = cells.join('');
+    $('plyLabel').textContent = `步數 ${idx} / ${timeline.length - 1}`;
+    $('followTag').textContent = followLatest ? '跟隨最新' : '檢視歷史中';
+    updatePlayerBars();
+    renderMoveList();
+  }
+
+  function renderMoveList() {
+    const list = $('moveList');
+    if (timeline.length <= 1) {
+      list.innerHTML = '<span style="color:var(--muted)">等待開賽...</span>';
+      return;
+    }
+    list.innerHTML = timeline.slice(1).map((item, i) => {
+      const ply = i + 1;
+      const prefix = ply % 2 === 1 ? `${Math.ceil(ply / 2)}. ` : '';
+      return `<button type="button" class="mv-btn ${viewIndex === ply ? 'active' : ''}" data-ply="${ply}">${prefix}${item.san}</button>`;
+    }).join('');
+    list.querySelectorAll('.mv-btn').forEach(btn => {
+      btn.onclick = () => {
+        const ply = Number(btn.dataset.ply);
+        followLatest = ply === timeline.length - 1;
+        viewIndex = ply;
+        renderBoardAt(viewIndex);
+      };
+    });
+    if (followLatest) list.scrollTop = list.scrollHeight;
+  }
+
+  function resetTimeline(wName, bName) {
+    whiteLabel = wName;
+    blackLabel = bName;
+    lastWhiteMs = '--';
+    lastBlackMs = '--';
+    timeline = [{ fen: START_FEN, last: null, san: '', ms: 0 }];
+    followLatest = true;
+    viewIndex = 0;
+    renderBoardAt(0);
+  }
+
+  function pushTimeline(fen, last, san, ms, color) {
+    if (color === 'w') lastWhiteMs = ms;
+    else lastBlackMs = ms;
+    timeline.push({ fen, last, san, ms });
+    if (followLatest) viewIndex = timeline.length - 1;
+    renderBoardAt(viewIndex);
+  }
+
+  const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
+
+  // =========================================================================
+  // 5. PeerJS P2P 雙人同步房間
+  // =========================================================================
+  let peer = null, conn = null, role = 'local', remoteBotB = null;
+
+  function createPeerInstance() {
+    if (typeof Peer === 'undefined') {
+      throw new Error('PeerJS 腳本尚未載入（可能被預覽沙盒、網路或廣告阻擋器攔截），請直接用瀏覽器開啟網頁或部署至 GitHub Pages。');
+    }
+    return new Peer({
+      debug: 1,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+      }
+    });
+  }
+
+  function setConnBadge(text, isLive = false) {
+    const b = $('connBadge');
+    b.textContent = text;
+    b.className = 'badge' + (isLive ? ' live' : '');
+  }
+
+  function syncToPeer(payload) {
+    if (role === 'host' && conn && conn.open) {
+      try { conn.send(payload); } catch {}
+    }
+  }
+
+  function handlePeerData(data) {
+    if (!data || typeof data !== 'object') return;
+    if (role === 'host' && data.type === 'submit_bot_b') {
+      remoteBotB = { code: data.code, name: data.name };
+      $('roomStatus').textContent = `✅ 乙方已送出 AI：${data.name}`;
+      log(`收到朋友的 AI：${data.name}，隨時可以開始比賽！`);
+      showToast(`已收到朋友的 AI：${data.name}`);
+      return;
+    }
+    if (role === 'guest') {
+      if (data.type === 'game_init') {
+        resetTimeline(data.whiteName, data.blackName);
+        $('status').textContent = `新局開始：${data.whiteName} vs ${data.blackName}`;
+      } else if (data.type === 'move') {
+        pushTimeline(data.fen, data.last, data.san, data.ms, data.color);
+        playSound(data.sound || 'move');
+      } else if (data.type === 'log') {
+        log(data.text);
+      } else if (data.type === 'score') {
+        $('score').textContent = data.score;
+        $('wdl').textContent = data.wdl;
+      } else if (data.type === 'status') {
+        $('status').textContent = data.text;
+      } else if (data.type === 'pgns') {
+        pgns = data.pgns || [];
+      } else if (data.type === 'reset_log') {
+        $('log').textContent = '';
+      }
+    }
+  }
+
+  $('hostBtn').onclick = () => {
+    if (peer) peer.destroy();
+    role = 'host';
+    $('start').textContent = '▶ 開始比賽';
+    $('roomStatus').textContent = '建立房間中...';
+    setConnBadge('建立房間中');
+    try {
+      peer = createPeerInstance();
+    } catch (err) {
+      $('roomStatus').textContent = `❌ ${err.message}`;
+      setConnBadge('無法建立房間');
+      showToast('無法建立房間，請查看右側狀態說明');
+      return;
+    }
+    const openTimer = setTimeout(() => {
+      if (peer && !peer.open) {
+        $('roomStatus').textContent = '❌ 連線 PeerJS 伺服器逾時，請確認網路環境或稍後重試。';
+        setConnBadge('連線逾時');
+      }
+    }, 10000);
+    peer.on('open', id => {
+      clearTimeout(openTimer);
+      const shareUrl = `${location.href.split('?')[0]}?room=${encodeURIComponent(id)}`;
+      $('roomStatus').textContent = `房間已建立，ID：${id}`;
+      $('copyRoomBtn').disabled = false;
+      $('copyRoomBtn').dataset.url = shareUrl;
+      setConnBadge('等待朋友加入');
+      log(`房間 ID：${id}`);
+      showToast('房間已建立，點「複製連結」傳給朋友');
+    });
+    peer.on('connection', c => {
+      conn = c;
+      $('roomStatus').textContent = '✅ 朋友已連線！等待對方傳送 AI 乙（或直接開賽）';
+      setConnBadge('雙人已連線 (房主)', true);
+      showToast('朋友已加入房間！');
+      conn.on('data', handlePeerData);
+      conn.on('close', () => {
+        $('roomStatus').textContent = '朋友已斷線';
+        setConnBadge('朋友已斷線');
+      });
+    });
+    peer.on('error', err => {
+      clearTimeout(openTimer);
+      $('roomStatus').textContent = `連線錯誤：${err.type || err.message}`;
+      setConnBadge('連線異常');
+    });
+  };
+
+  $('copyRoomBtn').onclick = () => {
+    const url = $('copyRoomBtn').dataset.url || '';
+    if (url) copyText(url, '已複製房間連結，傳給朋友即可同步觀戰！');
+  };
+
+  $('joinBtn').onclick = () => {
+    const target = $('joinId').value.trim();
+    if (!target) { showToast('請先貼上房主的房間 ID'); return; }
+    if (peer) peer.destroy();
+    role = 'guest';
+    $('start').textContent = '📤 傳送 AI 乙給房主';
+    $('roomStatus').textContent = '正在連線至房主...';
+    setConnBadge('連線中...');
+    try {
+      peer = createPeerInstance();
+    } catch (err) {
+      $('roomStatus').textContent = `❌ ${err.message}`;
+      setConnBadge('連線失敗');
+      showToast('無法連線，請查看右側狀態說明');
+      return;
+    }
+    const openTimer = setTimeout(() => {
+      if (peer && !peer.open) {
+        $('roomStatus').textContent = '❌ 連線 PeerJS 伺服器逾時，請確認網路環境或稍後重試。';
+        setConnBadge('連線逾時');
+      }
+    }, 10000);
+    peer.on('open', () => {
+      clearTimeout(openTimer);
+      conn = peer.connect(target);
+      conn.on('open', () => {
+        $('roomStatus').textContent = '✅ 已連上房主！上傳/貼上 AI 乙後按「傳送 AI 乙給房主」';
+        setConnBadge('雙人已連線 (觀戰/乙)', true);
+        showToast('已加入房間！');
+        log('已加入房間，房主開賽後將即時同步棋盤與棋譜。');
+      });
+      conn.on('data', handlePeerData);
+      conn.on('close', () => {
+        $('roomStatus').textContent = '與房主斷線';
+        setConnBadge('已斷線');
+      });
+    });
+    peer.on('error', err => {
+      clearTimeout(openTimer);
+      $('roomStatus').textContent = `連線錯誤：${err.type || err.message}`;
+      setConnBadge('連線失敗');
+    });
+  };
+
+  // 若網址帶有 ?room=xxx，自動填入並提示加入
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (urlRoom) {
+    $('joinId').value = urlRoom;
+    $('roomStatus').textContent = '已從連結帶入房間 ID，請點「加入 (乙)」連線。';
+  }
+
+  // =========================================================================
+  // 6. AI 載入、單獨測試與完整對局迴圈
+  // =========================================================================
+  async function loadBotSource(idx) {
+    const f = $(`f${idx}`).files[0];
+    const url = $(`u${idx}`).value.trim();
+    const pasted = $(`c${idx}`).value.trim();
+    const presetKey = $(`preset${idx}`).value;
+    const tag = idx ? '（乙）' : '（甲）';
+
+    if (f) return { code: await f.text(), name: f.name.replace(/\.js$/, '') + tag };
+    if (url) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`無法讀取連結 (${res.status})：${url}`);
+      const fname = (url.split('/').pop() || '遠端AI').split('?')[0].replace(/\.js$/, '');
+      return { code: await res.text(), name: fname + tag };
+    }
+    if (pasted) return { code: pasted, name: '貼上AI' + tag };
+    const presetName = presetKey === 'minimax' ? 'Minimax AI' : '隨機吃子 AI';
+    return { code: PRESET_AI[presetKey] || PRESET_AI.sample, name: presetName + tag };
+  }
+
+  async function testSingleBot(idx) {
+    const btn = $(`test${idx}`);
+    btn.disabled = true;
+    btn.textContent = '測試中...';
+    try {
+      const src = await loadBotSource(idx);
+      const bot = makeBot(src.code);
+      try {
+        const boot = await bot.boot();
+        if (!boot.ready) throw new Error(boot.error || '載入失敗');
+        const c = new Chess();
+        const r = await bot.move({ fen: c.fen(), moves: c.moves(), info: { color: 'w', timeLimit: 2000, history: [] } }, 2000);
+        if (r.error) throw new Error(r.error);
+        let mv = null;
+        if (typeof r.move === 'string') {
+          const u = r.move.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+          mv = u ? c.move({ from: u[1], to: u[2], promotion: u[3] }) : c.move(r.move);
+        }
+        if (!mv) throw new Error(`回傳非法著法：${r.move}`);
+        const msg = `✅ ${src.name} 測試通過：走 ${mv.san}（${r.ms ?? 0}ms）`;
+        log(msg);
+        showToast(msg);
+      } finally {
+        bot.kill();
+      }
+    } catch (err) {
+      const msg = `❌ 測試失敗：${err.message}`;
+      log(msg);
+      showToast(msg);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '測試 AI';
+    }
+  }
+
+  $('test0').onclick = () => testSingleBot(0);
+  $('test1').onclick = () => testSingleBot(1);
+
+  async function playGame(codes, names, white, id, limit) {
+    const c = new Chess();
+    const bots = [makeBot(codes[white]), makeBot(codes[1 - white])];
+    const end = (winner, why) => ({ winner, why, c });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const r = await bots[i].boot();
+        if (!r.ready) return end(i ? white : 1 - white, `${names[i ? 1 - white : white]} 載入失敗：${r.error}`);
+      }
+      resetTimeline(names[white], names[1 - white]);
+      syncToPeer({ type: 'game_init', whiteName: names[white], blackName: names[1 - white] });
+
+      while (id === run) {
+        if (c.game_over()) {
+          if (c.in_checkmate()) return end(c.turn() === 'w' ? 1 - white : white, '將殺');
+          if (c.in_stalemate()) return end(null, '逼和');
+          if (c.in_threefold_repetition()) return end(null, '三次重複局面和棋');
+          if (c.insufficient_material()) return end(null, '子力不足和棋');
+          return end(null, '五十步規則和棋');
+        }
+        if (c.history().length >= 300) return end(null, '超過 150 回合判和');
+
+        const color = c.turn();
+        const who = color === 'w' ? white : 1 - white;
+        const st = `${names[who]}（${color === 'w' ? '白' : '黑'}）思考中…`;
+        $('status').textContent = st;
+        syncToPeer({ type: 'status', text: st });
+
+        const r = await bots[color === 'w' ? 0 : 1].move(
+          { fen: c.fen(), moves: c.moves(), info: { color, timeLimit: limit, history: c.history() } },
+          limit
+        );
+        if (id !== run) break;
+
+        let m = null;
+        if (typeof r.move === 'string') {
+          const u = r.move.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+          m = u ? c.move({ from: u[1], to: u[2], promotion: u[3] }) : c.move(r.move);
+        }
+        if (!m) return end(1 - who, `${names[who]} 判負：${r.error || '非法著法 ' + r.move}`);
+
+        const snd = c.in_check() ? 'check' : (m.captured ? 'capture' : 'move');
+        playSound(snd);
+        pushTimeline(c.fen(), m, m.san, r.ms ?? 0, color);
+        syncToPeer({ type: 'move', fen: c.fen(), last: m, san: m.san, ms: r.ms ?? 0, color, sound: snd });
+
+        const d = +$('delay').value;
+        if (d > 0) await new Promise(res => setTimeout(res, d));
+      }
+      return null;
+    } finally {
+      bots.forEach(b => b.kill());
+    }
+  }
+
+  $('start').onclick = async () => {
+    if (role === 'guest') {
+      if (!conn || !conn.open) { showToast('尚未連上房主'); return; }
+      try {
+        const b = await loadBotSource(1);
+        conn.send({ type: 'submit_bot_b', code: b.code, name: b.name });
+        $('roomStatus').textContent = `✅ 已送出 AI 乙：${b.name}，等待房主開賽`;
+        log(`已傳送 ${b.name} 給房主`);
+        showToast(`已傳送 ${b.name} 給房主`);
+      } catch (err) {
+        $('status').textContent = err.message;
+        log(err.message);
+      }
+      return;
+    }
+
+    const id = ++run;
+    let loaded;
+    try {
+      const a = await loadBotSource(0);
+      const hasLocalB = $('f1').files[0] || $('u1').value.trim() || $('c1').value.trim();
+      const b = (!hasLocalB && remoteBotB) ? remoteBotB : await loadBotSource(1);
+      loaded = [a, b];
+    } catch (err) {
+      $('status').textContent = err.message;
+      log(err.message);
+      return;
+    }
+
+    const codes = loaded.map(x => x.code), names = loaded.map(x => x.name);
+    const limit = Math.max(50, +$('limit').value || 1000);
+    const total = Math.min(50, Math.max(1, +$('games').value || 1));
+    const score = [0, 0];
+    let winsA = 0, draws = 0, winsB = 0;
+
+    pgns = [];
+    $('log').textContent = '';
+    $('score').textContent = '甲 0 － 0 乙';
+    $('wdl').textContent = '0勝 0和 0敗';
+    syncToPeer({ type: 'reset_log' });
+    syncToPeer({ type: 'score', score: '甲 0 － 0 乙', wdl: '0勝 0和 0敗' });
+
+    for (let g = 0; g < total && id === run; g++) {
+      const white = g % 2;
+      const r = await playGame(codes, names, white, id, limit);
+      if (!r || id !== run) return;
+
+      if (r.winner === null) { score[0] += 0.5; score[1] += 0.5; draws++; }
+      else if (r.winner === 0) { score[0]++; winsA++; }
+      else { score[1]++; winsB++; }
+
+      const res = r.winner === null ? '1/2-1/2' : (r.winner === white ? '1-0' : '0-1');
+      r.c.header('Event', 'Apex Arena', 'White', names[white], 'Black', names[1 - white], 'Result', res);
+      pgns.push(r.c.pgn());
+
+      const logLine = `第 ${g + 1} 局 ${res}　${r.why}（${r.c.history().length} 步）`;
+      const scoreLine = `甲 ${score[0]} － ${score[1]} 乙`;
+      const wdlLine = `甲 ${winsA}勝 ${draws}和 ${winsB}敗`;
+      log(logLine);
+      $('score').textContent = scoreLine;
+      $('wdl').textContent = wdlLine;
+
+      syncToPeer({ type: 'log', text: logLine });
+      syncToPeer({ type: 'score', score: scoreLine, wdl: wdlLine });
+      syncToPeer({ type: 'pgns', pgns });
+    }
+
+    if (id === run) {
+      $('status').textContent = '比賽結束！可點選下方棋譜逐步回放或下載 PGN。';
+      syncToPeer({ type: 'status', text: '比賽結束！可點選下方棋譜逐步回放或下載 PGN。' });
+      showToast('全部對局完成！');
+    }
+  };
+
+  $('stop').onclick = () => {
+    run++;
+    $('status').textContent = '比賽已手動停止';
+    syncToPeer({ type: 'status', text: '房主已停止比賽' });
+    showToast('已停止比賽');
+  };
+
+  // 棋盤導覽與工具按鈕
+  $('navFirst').onclick = () => { followLatest = false; viewIndex = 0; renderBoardAt(0); };
+  $('navPrev').onclick = () => { followLatest = false; viewIndex = Math.max(0, viewIndex - 1); renderBoardAt(viewIndex); };
+  $('navNext').onclick = () => {
+    viewIndex = Math.min(timeline.length - 1, viewIndex + 1);
+    followLatest = viewIndex === timeline.length - 1;
+    renderBoardAt(viewIndex);
+  };
+  $('navLast').onclick = () => { followLatest = true; viewIndex = timeline.length - 1; renderBoardAt(viewIndex); };
+  $('flipBtn').onclick = () => { flipped = !flipped; renderBoardAt(viewIndex); };
+  $('soundBtn').onclick = () => {
+    soundOn = !soundOn;
+    $('soundBtn').textContent = soundOn ? '🔊 音效：開' : '🔇 音效：關';
+  };
+
+  // 鍵盤左右鍵回放
+  addEventListener('keydown', e => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    if (e.key === 'ArrowLeft') $('navPrev').click();
+    else if (e.key === 'ArrowRight') $('navNext').click();
+    else if (e.key === 'f' || e.key === 'F') $('flipBtn').click();
+  });
+
+  function save(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  $('pgn').onclick = () => pgns.length ? save('apex-arena.pgn', pgns.join('\n\n')) : showToast('還沒有完成的對局可下載');
+  $('sample').onclick = () => {
+    save('my-chess-ai.js', PRESET_AI.minimax);
+    showToast('已下載進階 Minimax 範例 AI');
+  };
+
+  // 初始化繪製棋盤
+  renderBoardAt(0);
+  </script>
+</body>
+</html>
