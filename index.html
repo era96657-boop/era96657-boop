@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chess Analyzer — 西洋棋局與勝率分析器</title>
     <!-- 載入 chess.js 0.10.3 (完整西洋棋規則與 PGN 解析) -->
-    <script>
+    <script src="engine.js"></script>
+<script>
 /*
  * Copyright (c) 2020, Jeff Hlywa (jhlywa@gmail.com)
  * All rights reserved.
@@ -3402,7 +3403,7 @@ if (typeof define !== 'undefined')
         const pvNode = (beta - alpha) > 1;
         const ttIdx = hashLo & TT_MASK;
         let ttM = 0;
-        if (ttKey[ttIdx] === hashHi) {
+        if (ttKey[ttIdx] === (hashHi >>> 0)) {
             ttM = ttMove[ttIdx];
             if (!pvNode && ttDepth[ttIdx] >= depth) {
                 const sc = ttScore[ttIdx], fl = ttFlag[ttIdx];
@@ -3479,7 +3480,7 @@ if (typeof define !== 'undefined')
         const pv = [], made = [];
         for (let i = 0; i < maxLen; i++) {
             const idx = hashLo & TT_MASK;
-            if (ttKey[idx] !== hashHi || !ttMove[idx]) break;
+            if (ttKey[idx] !== (hashHi >>> 0) || !ttMove[idx]) break;
             const m = ttMove[idx];
             if (!makeMove(m)) break;
             made.push(m); pv.push(moveToUci(m));
@@ -3534,7 +3535,7 @@ if (typeof define !== 'undefined')
     `;
 
     // =========================================================================
-    // 3. 雙引擎管理 (Apex v9 GM 預設 + Stockfish 10 可切換)
+    // 3. 雙引擎管理 (Apex v9 GM 預設 + Stockfish 19 Lite 可切換)
     // =========================================================================
     let engineMode = 'apex';
     let apexWorker = null, sfWorker = null;
@@ -3562,46 +3563,15 @@ if (typeof define !== 'undefined')
         }
     }
 
-    function initStockfishWorker() {
-        return new Promise((resolve) => {
-            if (sfWorker) { resolve(true); return; }
-            try {
-                const code = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
-                sfWorker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
-                let ready = false;
-                sfWorker.onmessage = (e) => {
-                    const line = typeof e.data === 'string' ? e.data : '';
-                    if (line === 'uciok' && !ready) { ready = true; resolve(true); }
-                    if (line.startsWith('info depth')) {
-                        const dM = line.match(/depth (\d+)/);
-                        const cpM = line.match(/score cp (-?\d+)/);
-                        const mateM = line.match(/score mate (-?\d+)/);
-                        const pvM = line.match(/ pv (.+)/);
-                        if (dM) sfBestInfo.depth = parseInt(dM[1]);
-                        if (cpM) sfBestInfo.cp = parseInt(cpM[1]);
-                        else if (mateM) sfBestInfo.cp = parseInt(mateM[1]) > 0 ? 29000 : -29000;
-                        if (pvM) sfBestInfo.pv = pvM[1].trim().split(/\s+/);
-                    } else if (line.startsWith('bestmove') && sfResolver) {
-                        const uci = line.split(' ')[1] || '';
-                        const res = sfResolver; sfResolver = null;
-                        res({ bestUci: uci, cp: sfBestInfo.cp, pv: sfBestInfo.pv, depth: sfBestInfo.depth, nps: 0 });
-                    }
-                };
-                sfWorker.postMessage('uci');
-                setTimeout(() => { if (!ready) resolve(false); }, 4000);
-            } catch (e) { resolve(false); }
-        });
+    const sfEngine = new SfEngine('engine/stockfish-19-lite-single.js');
+    async function initStockfishWorker() {
+        const ok = await sfEngine.init();
+        sfWorker = ok ? sfEngine.worker : null;
+        return ok;
     }
 
-    // Stockfish 一次只能算一個局面，請求要排隊
-    let sfChain = Promise.resolve();
     let analysisRun = 0;
     function analyzePosition(fen, opts = {}) {
-        if (engineMode === 'stockfish' && sfWorker && !opts.forceApex) {
-            const job = sfChain.then(() => runEngine(fen, opts));
-            sfChain = job.catch(() => {});
-            return job;
-        }
         return runEngine(fen, opts);
     }
 
@@ -3612,17 +3582,8 @@ if (typeof define !== 'undefined')
             return Promise.resolve({ bestUci: '', cp, pv: [], depth: 0, nps: 0 });
         }
         const { maxDepth = 6, maxMs = 550, randomness = 0, gmMoves = [], onProgress = null, forceApex = false } = opts;
-        if (engineMode === 'stockfish' && sfWorker && !forceApex) {
-            return new Promise((resolve) => {
-                const isBlackTurn = fen.split(' ')[1] === 'b';
-                sfBestInfo = { cp: 0, pv: [], depth: 0 };
-                sfResolver = (res) => {
-                    const whiteCp = isBlackTurn ? -res.cp : res.cp;
-                    resolve({ ...res, cp: whiteCp });
-                };
-                sfWorker.postMessage(`position fen ${fen}`);
-                sfWorker.postMessage(`go depth ${Math.min(11, maxDepth + 3)} movetime ${maxMs}`);
-            });
+        if (engineMode === 'stockfish' && !forceApex) {
+            return sfEngine.analyze(fen, { depth: opts.sfDepth || 16, movetime: maxMs, multipv: opts.multipv || 1, live: !!opts.live });
         }
         return new Promise((resolve) => {
             if (!apexWorker) initApexWorker();
@@ -3630,6 +3591,24 @@ if (typeof define !== 'undefined')
             pendingApex.set(id, { resolve, onProgress });
             apexWorker.postMessage({ id, fen, maxDepth, maxMs, randomness, gmMoves });
         });
+    }
+
+    function stopApex() {
+        apexWorker?.terminate(); apexWorker = null;
+        for (const entry of pendingApex.values()) entry.resolve({ cancelled: true });
+        pendingApex.clear();
+    }
+
+    function abortAnalysis(msg) {
+        analysisRun++;
+        sfEngine.cancel(); stopApex();
+        state.isAnalyzingGame = false;
+        state.evals = []; state.bestMoves = []; state.moveClasses = [];
+        const c = document.getElementById('evalChartCanvas');
+        c.getContext('2d').clearRect(0, 0, c.width, c.height);
+        document.getElementById('analysisProgressBox').classList.add('hidden');
+        renderMoveList(); renderBoard();
+        showToast(msg);
     }
 
     function uciPvToSan(fen, pvUcis) {
@@ -3911,7 +3890,9 @@ if (typeof define !== 'undefined')
 
         const res = await analyzePosition(fen, {
             maxDepth: 7,
-            maxMs: 550,
+            maxMs: engineMode === 'stockfish' ? 1500 : 550,
+            multipv: 3,
+            live: true,
             gmMoves,
             onProgress: (p) => {
                 if (p.bestUci && fen === (state.fens[state.currentPly] || state.chess.fen())) {
@@ -3924,13 +3905,19 @@ if (typeof define !== 'undefined')
             }
         });
         if (fen !== (state.fens[state.currentPly] || state.chess.fen())) return;
+        if (res.failed) { depthEl.textContent = '引擎無回應，請按「重新分析」'; return; }
         if (res && res.bestUci) {
             state.currentBestUci = res.bestUci;
             updateEvalBarUI(res.cp);
             drawBoardArrow(res.bestUci);
             bestEl.textContent = uciPvToSan(fen, [res.bestUci]);
-            pvEl.textContent = uciPvToSan(fen, res.pv);
-            depthEl.textContent = `${engineMode === 'stockfish' ? 'Stockfish 10' : 'Apex v9 GM'} • D${res.depth}`;
+            pvEl.style.whiteSpace = 'pre-line';
+            pvEl.textContent = res.lines
+                ? res.lines.map(l => `${(l.cp / 100).toFixed(2)}  ${uciPvToSan(fen, l.pv)}`).join('\n')
+                : uciPvToSan(fen, res.pv);
+            depthEl.textContent = res.lines
+                ? `Stockfish 19 Lite • D${res.depth} • ${Math.round(res.nps / 1000)}k NPS`
+                : `Apex v9 GM • D${res.depth}`;
         }
     }
 
@@ -3950,13 +3937,14 @@ if (typeof define !== 'undefined')
         state.moveClasses = new Array(total).fill(null);
 
         const targetDepth = engineMode === 'stockfish' ? 9 : 6;
-        document.getElementById('reviewEngineTag').textContent = `${engineMode === 'stockfish' ? 'Stockfish 10' : 'Apex v9'} • D${targetDepth}`;
+        document.getElementById('reviewEngineTag').textContent = `${engineMode === 'stockfish' ? 'Stockfish 19 Lite' : 'Apex v9'} • D${targetDepth}`;
 
         // 倒序分析 (終局 -> 開局) 預熱置換表
         for (let i = total - 1; i >= 0; i--) {
             if (state.cancelAnalysisFlag) break;
-            const res = await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260 });
+            const res = await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260, sfDepth: 16 });
             if (run !== analysisRun) return;
+            if (res.failed || res.cancelled) { abortAnalysis('分析未完成，沒有產生報告'); return; }
             state.evals[i] = res.cp || 0;
             state.bestMoves[i] = res.bestUci || '';
             const done = total - i;
@@ -4712,13 +4700,13 @@ if (typeof define !== 'undefined')
         });
         document.getElementById('btnToggleEngine').addEventListener('click', async (e) => {
             if (engineMode === 'apex') {
-                showToast('正在載入 Stockfish 10...');
+                showToast('正在載入 Stockfish 19 Lite...');
                 const ok = await initStockfishWorker();
                 if (ok) {
                     engineMode = 'stockfish';
                     e.target.textContent = '切換 Apex v9';
-                    document.getElementById('engineModeLabel').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Stockfish 10`;
-                    showToast('已切換至 Stockfish 10');
+                    document.getElementById('engineModeLabel').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Stockfish 19 Lite`;
+                    showToast('已切換至 Stockfish 19 Lite');
                     runLiveAnalysis();
                 } else showToast('Stockfish 載入失敗，維持 Apex v9');
             } else {
@@ -4764,7 +4752,7 @@ if (typeof define !== 'undefined')
             showToast('後方沒有更多誤著或大漏');
         });
         document.getElementById('btnReanalyze').addEventListener('click', () => runLiveAnalysis());
-        document.getElementById('btnCancelAnalysis').addEventListener('click', () => { state.cancelAnalysisFlag = true; });
+        document.getElementById('btnCancelAnalysis').addEventListener('click', () => abortAnalysis('已取消分析'));
 
         // 局勢圖點擊跳步
         document.getElementById('evalChartCanvas').addEventListener('click', (e) => {
