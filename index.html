@@ -1,0 +1,3106 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess Analyzer — 西洋棋局與勝率分析器</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 chess.js 0.10.3 (完整西洋棋規則與 PGN 解析) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <!-- 載入 Google Fonts: Inter 與 JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        lichess: {
+                            bg: '#111110',
+                            card: '#171715',
+                            panel: '#1d1d1b',
+                            border: '#262624',
+                            accent: '#7c9a5e',
+                            accentHover: '#8daa6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --sq-light: #e4e3d8;
+            --sq-dark: #758c62;
+            --sq-highlight: rgba(226, 206, 98, 0.45);
+            --coord-on-light: #657a54;
+            --coord-on-dark: #e4e3d8;
+        }
+        body.theme-wood {
+            --sq-light: #e7dac6;
+            --sq-dark: #a48263;
+            --sq-highlight: rgba(235, 204, 96, 0.42);
+            --coord-on-light: #8a6a4d;
+            --coord-on-dark: #e7dac6;
+        }
+        body.theme-slate {
+            --sq-light: #d6d7d9;
+            --sq-dark: #586270;
+            --sq-highlight: rgba(125, 182, 218, 0.40);
+            --coord-on-light: #49525e;
+            --coord-on-dark: #d6d7d9;
+        }
+
+        body {
+            background-color: #111110;
+            color: #e8e6e1;
+            font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+        }
+
+        .tabular-nums { font-variant-numeric: tabular-nums; }
+
+        /* 滾動條極簡化 */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #2c2c29; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #42423d; }
+
+        /* 低調霧面區塊 */
+        .ui-card {
+            background: #171715;
+            border: 1px solid #242421;
+        }
+
+        .btn-minimal {
+            background: transparent;
+            border: 1px solid #2a2a27;
+            color: #c8c6c0;
+            transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        }
+        .btn-minimal:hover {
+            background: #20201d;
+            border-color: #3a3a35;
+            color: #f4f3ef;
+        }
+        .btn-ghost {
+            color: #9e9c96;
+            transition: color 0.14s ease, background-color 0.14s ease;
+        }
+        .btn-ghost:hover {
+            color: #f4f3ef;
+            background: #1f1f1c;
+        }
+        .btn-primary {
+            background: #eceae4;
+            color: #111110;
+            transition: background-color 0.14s ease;
+        }
+        .btn-primary:hover {
+            background: #ffffff;
+        }
+
+        /* 棋盤格與細緻回饋 */
+        .sq-light { background-color: var(--sq-light); }
+        .sq-dark { background-color: var(--sq-dark); }
+        .sq-last-move {
+            box-shadow: inset 0 0 0 999px var(--sq-highlight);
+        }
+        .sq-selected {
+            box-shadow: inset 0 0 0 999px rgba(124, 154, 94, 0.50);
+        }
+        .sq-clickable { cursor: pointer; }
+        .legal-dot {
+            width: 24%;
+            height: 24%;
+            border-radius: 9999px;
+            background: rgba(17, 17, 16, 0.24);
+            pointer-events: none;
+        }
+        .legal-capture {
+            position: absolute;
+            inset: 6%;
+            border-radius: 9999px;
+            border: 3.5px solid rgba(17, 17, 16, 0.26);
+            pointer-events: none;
+        }
+        .sq-check {
+            box-shadow: inset 0 0 0 999px rgba(205, 58, 58, 0.46);
+        }
+        .piece-pop {
+            animation: piecePop 0.12s ease-out;
+        }
+        @keyframes piecePop {
+            0% { transform: scale(0.95); opacity: 0.9; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .badge-pop {
+            animation: badgePop 0.15s ease-out;
+        }
+        @keyframes badgePop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .shimmer-bar {
+            background: #7c9a5e;
+        }
+        .board-shell {
+            box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.75);
+        }
+
+        /* 編輯感底線分頁 */
+        .tab-btn {
+            position: relative;
+            color: #8c8a84;
+            transition: color 0.15s ease;
+        }
+        .tab-btn:hover {
+            color: #d6d4ce;
+        }
+        .tab-btn.active {
+            color: #f4f3ef;
+        }
+        .tab-btn.active::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: -1px;
+            height: 1.5px;
+            background: #eceae4;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased">
+
+    <!-- 頂部極簡導覽列 -->
+    <header class="sticky top-0 z-30 bg-[#111110]/95 backdrop-blur-sm border-b border-[#22221f]">
+        <div class="max-w-[1320px] mx-auto px-4 sm:px-6 h-13 py-2.5 flex items-center justify-between gap-4">
+            <!-- 左側：純粹字標與引擎狀態 -->
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="text-sm font-semibold tracking-tight text-[#f4f3ef]">Chess</span>
+                <span class="text-[#353530] select-none">/</span>
+                <div id="engineModeLabel" class="flex items-center gap-1.5 text-[11px] text-[#8c8a84] font-mono truncate">
+                    <span id="engineStatusDot" class="w-1.5 h-1.5 rounded-full bg-lichess-accent"></span>
+                    Apex v9 GM
+                </div>
+            </div>
+
+            <!-- 中央：精簡內嵌 Chess.com 帳號查詢 -->
+            <div class="hidden md:flex items-center gap-1.5 flex-1 max-w-md">
+                <input id="chessComUser" type="text" placeholder="Chess.com 帳號..."
+                    class="flex-1 bg-[#171715] border border-[#262623] rounded-md px-2.5 py-1 text-xs text-[#eceae4] placeholder-[#686660] focus:outline-none focus:border-[#4a4a44] transition">
+                <button id="btnFetchArchives" class="btn-minimal px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap">
+                    讀取
+                </button>
+                <select id="archiveSelect" disabled
+                    class="bg-[#171715] border border-[#262623] rounded-md px-2 py-1 text-xs text-[#c8c6c0] focus:outline-none focus:border-[#4a4a44] disabled:opacity-35 w-[96px] font-mono">
+                    <option value="">月份</option>
+                </select>
+            </div>
+
+            <!-- 右側：核心操作與收合式偏好設定 -->
+            <div class="flex items-center gap-1.5 shrink-0 relative">
+                <button id="btnOpenPlayModal" class="btn-ghost px-2.5 py-1.5 rounded-md text-xs font-medium">
+                    對局
+                </button>
+                <button id="btnOpenPgnModal" class="btn-primary px-3 py-1.5 rounded-md text-xs font-semibold">
+                    匯入 PGN
+                </button>
+                <button id="btnSettingsPopover" title="偏好設定" class="btn-minimal px-2.5 py-1.5 rounded-md text-xs font-medium">
+                    選項
+                </button>
+
+                <!-- 收合式設定選單 (減少頂部雜亂) -->
+                <div id="settingsPopover" class="hidden absolute right-0 top-11 w-56 ui-card rounded-lg p-3 shadow-2xl space-y-3 z-40">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-[#8c8a84]">棋盤色調</span>
+                        <select id="boardThemeSelect"
+                            class="bg-[#111110] border border-[#2a2a27] rounded px-2 py-1 text-xs text-[#e8e6e1] focus:outline-none">
+                            <option value="green">Sage</option>
+                            <option value="wood">Walnut</option>
+                            <option value="slate">Slate</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-[#8c8a84]">建議箭頭</span>
+                        <button id="btnToggleArrow" class="btn-minimal px-2.5 py-1 rounded text-[11px] font-medium">開</button>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-[#8c8a84]">落子音效</span>
+                        <button id="btnToggleSound" class="btn-minimal px-2.5 py-1 rounded text-[11px] font-medium">開</button>
+                    </div>
+                    <div class="pt-2 border-t border-[#242421] flex items-center justify-between text-xs">
+                        <span class="text-[#8c8a84]">分析核心</span>
+                        <button id="btnToggleEngine" class="btn-minimal px-2.5 py-1 rounded text-[11px] font-medium">切換 Stockfish</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-5 space-y-6 flex-1">
+
+        <!-- 手機版 Chess.com 帳號查詢列 -->
+        <section class="md:hidden flex items-center gap-1.5">
+            <input id="chessComUserMobile" type="text" placeholder="Chess.com 帳號..."
+                class="flex-1 bg-[#171715] border border-[#262623] rounded-md px-2.5 py-1.5 text-xs text-[#eceae4] placeholder-[#686660] focus:outline-none focus:border-[#4a4a44]">
+            <button id="btnFetchArchivesMobile" class="btn-minimal px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap">讀取</button>
+        </section>
+
+        <!-- 勝率統計儀表板 (載入 Chess.com 月份後顯示) -->
+        <section id="winRateDashboard" class="hidden border-b border-[#22221f] pb-6 space-y-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <div class="flex items-baseline gap-2.5">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8c8a84]">月度統計</h2>
+                    <span id="dashPlayerLabel" class="text-sm font-medium text-[#f4f3ef]"></span>
+                    <span id="dashPeriodLabel" class="text-xs font-mono text-[#787670]"></span>
+                </div>
+                <div class="flex items-center gap-3 text-xs font-mono tabular-nums">
+                    <span class="text-emerald-400" id="dashWinBadge">勝 0</span>
+                    <span class="text-[#8c8a84]" id="dashDrawBadge">和 0</span>
+                    <span class="text-rose-400" id="dashLossBadge">負 0</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                <div class="md:col-span-3 flex items-center gap-4">
+                    <div class="relative w-24 h-24 shrink-0">
+                        <canvas id="winDonutCanvas" class="w-full h-full"></canvas>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span id="dashWinRateCenter" class="text-base font-semibold text-[#f4f3ef] tabular-nums">0%</span>
+                            <span class="text-[10px] text-[#787670]">勝率</span>
+                        </div>
+                    </div>
+                    <div id="dashTotalGames" class="text-xs text-[#8c8a84] font-mono">共 0 局</div>
+                </div>
+
+                <div class="md:col-span-4 space-y-2.5">
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-[#8c8a84]">執白</span>
+                            <span id="dashWhiteStat" class="font-mono text-[#eceae4] tabular-nums">0% (0/0)</span>
+                        </div>
+                        <div class="w-full h-1 bg-[#242421] rounded-full overflow-hidden">
+                            <div id="dashWhiteBar" class="h-full bg-[#e4e2dc] rounded-full transition-all duration-300" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-[#8c8a84]">執黑</span>
+                            <span id="dashBlackStat" class="font-mono text-[#c8c6c0] tabular-nums">0% (0/0)</span>
+                        </div>
+                        <div class="w-full h-1 bg-[#242421] rounded-full overflow-hidden">
+                            <div id="dashBlackBar" class="h-full bg-[#787670] rounded-full transition-all duration-300" style="width:0%"></div>
+                        </div>
+                    </div>
+                    <div id="dashTimeClassList" class="pt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#8c8a84]"></div>
+                </div>
+
+                <div class="md:col-span-5 h-full flex flex-col">
+                    <div class="flex justify-between items-center mb-1.5">
+                        <span class="text-[11px] text-[#8c8a84]">累積勝率曲線</span>
+                    </div>
+                    <div class="relative flex-1 min-h-[96px]">
+                        <canvas id="winTrendCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 核心分析區：左側棋盤 + 右側分析流 -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+            <!-- 左側：棋盤主角區 -->
+            <div class="lg:col-span-7 lg:sticky lg:top-16 flex flex-col items-center space-y-2.5">
+                <!-- 對局模式專屬狀態列 -->
+                <div id="playModeBar" class="hidden w-full max-w-[580px] border-b border-[#262623] pb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="playTurnDot" class="w-2 h-2 rounded-full bg-lichess-accent shrink-0"></span>
+                        <span id="playStatusText" class="font-medium text-[#eceae4] truncate">對局進行中</span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button id="btnPlayHint" class="btn-ghost px-2 py-1 rounded text-[11px]">提示</button>
+                        <button id="btnPlayUndo" class="btn-ghost px-2 py-1 rounded text-[11px]">悔棋</button>
+                        <button id="btnPlayResign" class="btn-ghost px-2 py-1 rounded text-[11px] hover:text-rose-400">認輸</button>
+                        <button id="btnPlayRestart" class="btn-ghost px-2 py-1 rounded text-[11px]">重開</button>
+                        <button id="btnPlayEndAnalyze" class="btn-primary px-2.5 py-1 rounded text-[11px] font-semibold ml-1">結束覆盤</button>
+                    </div>
+                </div>
+
+                <!-- 上方玩家列 -->
+                <div class="w-full max-w-[580px] flex items-center justify-between gap-2 text-sm px-0.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div id="topPlayerAvatar" class="hidden w-7 h-7 rounded-md overflow-hidden border border-[#343430] bg-[#1d1d1a] shrink-0"></div>
+                        <span id="topPlayerDot" class="w-2.5 h-2.5 rounded-[2px] bg-[#262623] border border-[#4a4a44] inline-block shrink-0"></span>
+                        <div class="min-w-0 flex items-baseline gap-2">
+                            <span id="topPlayerName" class="font-medium text-[#d6d4ce] truncate">Black</span>
+                            <span id="topPlayerRating" class="text-xs font-mono text-[#787670] shrink-0 tabular-nums"></span>
+                            <div id="topCaptured" class="text-[11px] text-[#787670] flex items-center gap-1"></div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span id="topPlayerClock" class="hidden font-mono font-semibold text-xs px-2 py-0.5 rounded bg-[#1a1a17] border border-[#2a2a27] text-[#eceae4] tabular-nums">10:00</span>
+                        <span id="gameResultBadge" class="text-[11px] font-mono text-[#787670] shrink-0">就緒</span>
+                    </div>
+                </div>
+
+                <!-- 極簡評分條 + 棋盤本體 -->
+                <div class="w-full max-w-[580px] flex items-stretch gap-2">
+                    <div class="w-4 rounded-[3px] overflow-hidden bg-[#22221f] relative flex flex-col justify-end shrink-0 select-none">
+                        <div id="evalBarFill" class="w-full bg-[#e4e2dc] transition-all duration-300 ease-out" style="height: 50%;"></div>
+                        <span id="evalBarTextTop" class="absolute top-1 inset-x-0 text-center text-[8px] font-mono font-semibold text-[#d6d4ce] tabular-nums"></span>
+                        <span id="evalBarTextBottom" class="absolute bottom-1 inset-x-0 text-center text-[8px] font-mono font-semibold text-[#171715] tabular-nums">0.0</span>
+                    </div>
+
+                    <div class="relative flex-1 aspect-square rounded-[3px] overflow-hidden board-shell select-none bg-[#171715]">
+                        <div id="chessBoard" class="grid grid-cols-8 grid-rows-8 w-full h-full"></div>
+                        <svg id="boardArrowOverlay" viewBox="0 0 800 800" class="absolute inset-0 w-full h-full pointer-events-none z-10"></svg>
+                    </div>
+                </div>
+
+                <!-- 下方玩家列 -->
+                <div class="w-full max-w-[580px] flex items-center justify-between gap-2 text-sm px-0.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div id="bottomPlayerAvatar" class="hidden w-7 h-7 rounded-md overflow-hidden border border-[#343430] bg-[#1d1d1a] shrink-0"></div>
+                        <span id="bottomPlayerDot" class="w-2.5 h-2.5 rounded-[2px] bg-[#e4e2dc] border border-[#a8a69e] inline-block shrink-0"></span>
+                        <div class="min-w-0 flex items-baseline gap-2">
+                            <span id="bottomPlayerName" class="font-medium text-[#f4f3ef] truncate">White</span>
+                            <span id="bottomPlayerRating" class="text-xs font-mono text-[#787670] shrink-0 tabular-nums"></span>
+                            <div id="bottomCaptured" class="text-[11px] text-[#787670] flex items-center gap-1"></div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span id="bottomPlayerClock" class="hidden font-mono font-semibold text-xs px-2 py-0.5 rounded bg-[#eceae4] text-[#111110] tabular-nums">10:00</span>
+                        <span id="moveCounterLabel" class="text-xs font-mono text-[#787670] tabular-nums shrink-0">0 / 0</span>
+                    </div>
+                </div>
+
+                <!-- 棋盤極簡控制列 -->
+                <div class="w-full max-w-[580px] pt-1 border-t border-[#20201d] flex flex-wrap items-center justify-between gap-1">
+                    <div class="flex items-center gap-0.5">
+                        <button id="btnFirst" title="回到開局 (Home)" class="btn-ghost px-2.5 py-1.5 rounded text-xs font-mono">|&lt;</button>
+                        <button id="btnPrev" title="上一步 (←)" class="btn-ghost px-3 py-1.5 rounded text-xs font-mono">&lt;</button>
+                        <button id="btnAutoPlay" title="自動播放" class="btn-ghost px-3 py-1.5 rounded text-xs font-medium text-[#e8e6e1]">播放</button>
+                        <button id="btnNext" title="下一步 (→)" class="btn-ghost px-3 py-1.5 rounded text-xs font-mono">&gt;</button>
+                        <button id="btnLast" title="跳至終局 (End)" class="btn-ghost px-2.5 py-1.5 rounded text-xs font-mono">&gt;|</button>
+                    </div>
+                    <div class="flex items-center gap-0.5">
+                        <button id="btnNextMistake" title="跳至下一個誤著或大漏" class="btn-ghost px-2.5 py-1.5 rounded text-xs">下個失誤</button>
+                        <button id="btnFlip" title="翻轉棋盤 (F)" class="btn-ghost px-2.5 py-1.5 rounded text-xs">翻轉</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：去框線化的極簡資訊流 -->
+            <div class="lg:col-span-5 space-y-5">
+
+                <!-- 即時引擎條 (無多餘外框，乾淨一行) -->
+                <div class="space-y-2 pb-4 border-b border-[#22221f]">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span id="liveScoreBadge" class="px-2 py-0.5 rounded bg-[#eceae4] text-[#111110] font-mono font-bold text-xs min-w-[52px] text-center tabular-nums">0.00</span>
+                            <div class="min-w-0">
+                                <div class="text-xs text-[#8c8a84] flex items-center gap-1.5">
+                                    <span>建議</span>
+                                    <span id="bestMoveLabel" class="font-mono font-semibold text-[#f4f3ef]">-</span>
+                                </div>
+                                <div id="engineDepthLabel" class="text-[11px] font-mono text-[#686660] truncate">Apex v9 GM 就緒</div>
+                            </div>
+                        </div>
+                        <button id="btnReanalyze" class="btn-ghost px-2.5 py-1 rounded text-xs">重新分析</button>
+                    </div>
+                    <div class="text-[11px] font-mono text-[#787670] truncate">
+                        <span class="text-[#52504a] mr-1.5">PV</span><span id="pvLineLabel">-</span>
+                    </div>
+
+                    <!-- 整盤分析進度條 -->
+                    <div id="analysisProgressBox" class="hidden space-y-1.5 pt-1">
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span id="analysisProgressText" class="text-[#8c8a84] font-mono">分析中...</span>
+                            <button id="btnCancelAnalysis" class="text-[#787670] hover:text-rose-400">停止</button>
+                        </div>
+                        <div class="w-full h-[2px] bg-[#242421] overflow-hidden">
+                            <div id="analysisProgressBar" class="h-full shimmer-bar transition-all duration-150" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 對局模式：對手立繪與台詞卡片 -->
+                <div id="playOpponentCard" class="hidden flex items-center gap-3.5 bg-[#171715] border border-[#262623] rounded-lg p-3">
+                    <button type="button" id="playOpponentPortrait" title="點擊可替換為本機照片"
+                        class="w-16 h-16 rounded-lg overflow-hidden border border-[#343430] bg-[#1f1f1c] shrink-0 hover:border-[#686660] transition cursor-pointer"></button>
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <span id="playOpponentName" class="text-xs font-semibold text-[#f4f3ef] truncate">對手</span>
+                            <span id="playOpponentElo" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#22221f] text-[#9e9c96] shrink-0">~1750</span>
+                        </div>
+                        <p id="playOpponentLine" class="text-xs text-[#b8b6b0] leading-relaxed">準備開戰。</p>
+                    </div>
+                </div>
+
+                <!-- 編輯感底線分頁切換列 -->
+                <div class="flex items-center gap-6 border-b border-[#22221f]">
+                    <button data-tab="review" class="tab-btn active pb-2.5 text-xs font-medium">
+                        回顧
+                    </button>
+                    <button data-tab="moves" class="tab-btn pb-2.5 text-xs font-medium flex items-center gap-1.5">
+                        <span>走步</span>
+                        <span id="tabMoveCountBadge" class="text-[10px] font-mono text-[#686660] tabular-nums">0</span>
+                    </button>
+                    <button data-tab="gm" class="tab-btn pb-2.5 text-xs font-medium">
+                        大師庫
+                    </button>
+                    <span id="reviewEngineTag" class="ml-auto pb-2.5 text-[11px] font-mono text-[#5e5c56]">Apex v9 • D6</span>
+                </div>
+
+                <!-- 分頁 1：對局回顧 -->
+                <div id="tabPanelReview" class="space-y-5">
+                    <!-- 羅杰9527 極簡講評區 -->
+                    <div class="flex items-start gap-3 bg-[#171715] border border-[#242421] rounded-lg p-3">
+                        <button type="button" id="rogerPortraitBox" title="點擊可替換羅杰照片"
+                            class="w-12 h-12 rounded-lg bg-[#22221f] border border-[#343430] hover:border-[#686660] flex items-center justify-center shrink-0 overflow-hidden transition cursor-pointer"></button>
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-semibold text-[#eceae4] tracking-tight">羅杰9527</span>
+                                <span id="rogerMoodTag" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#22221f] text-[#9e9c96]">待命中</span>
+                            </div>
+                            <p id="coachSummaryText" class="text-xs text-[#b8b6b0] leading-relaxed">
+                                載入對局或貼上 PGN 啦，讓我看看你這盤是全對還是在搞。
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- 局勢變化折線圖 -->
+                    <div class="relative h-24 w-full cursor-pointer border-y border-[#20201d] py-1">
+                        <canvas id="evalChartCanvas" class="w-full h-full block"></canvas>
+                    </div>
+
+                    <!-- 雙方精準度與估算棋局等級 -->
+                    <div class="grid grid-cols-3 items-center text-center gap-2 py-1">
+                        <div class="space-y-1">
+                            <div id="revWhiteName" class="text-xs text-[#c8c6c0] truncate">White</div>
+                            <div id="whiteAccuracyVal" class="font-mono font-semibold text-2xl text-[#f4f3ef] tabular-nums">--</div>
+                            <div id="whiteEstRating" class="text-[11px] font-mono text-[#686660] tabular-nums">---</div>
+                        </div>
+                        <div class="space-y-3 text-[11px] text-[#686660] pt-4">
+                            <div>精準度</div>
+                            <div>估算等級</div>
+                        </div>
+                        <div class="space-y-1">
+                            <div id="revBlackName" class="text-xs text-[#8c8a84] truncate">Black</div>
+                            <div id="blackAccuracyVal" class="font-mono font-semibold text-2xl text-[#b8b6b0] tabular-nums">--</div>
+                            <div id="blackEstRating" class="text-[11px] font-mono text-[#686660] tabular-nums">---</div>
+                        </div>
+                    </div>
+
+                    <!-- 三欄式 5 級著法統計表 -->
+                    <div id="moveStatsTable" class="space-y-0.5 pt-3 border-t border-[#22221f] text-xs"></div>
+
+                    <!-- 四階段能力評估 -->
+                    <div class="pt-3 border-t border-[#22221f] space-y-1.5">
+                        <div class="text-[11px] text-[#686660] text-center">階段表現</div>
+                        <div id="phaseAssessmentGrid" class="space-y-1 text-xs"></div>
+                    </div>
+                </div>
+
+                <!-- 分頁 2：走步紀錄清單 -->
+                <div id="tabPanelMoves" class="hidden space-y-2">
+                    <div id="moveListContainer" class="max-h-[480px] overflow-y-auto pr-1 space-y-0.5 font-mono text-xs">
+                        <div class="text-[#686660] text-center py-12">尚無走步紀錄</div>
+                    </div>
+                </div>
+
+                <!-- 分頁 3：特級大師歷屆對局資料庫 -->
+                <div id="tabPanelGM" class="hidden space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div id="gmOpeningName" class="text-xs text-[#c8c6c0] leading-relaxed">
+                            FIDE 2200+ 歷屆特級大師對局統計
+                        </div>
+                        <span id="gmEcoBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1d1d1a] text-[#9e9c96] shrink-0">待查詢</span>
+                    </div>
+                    <div id="gmMovesList" class="space-y-1.5 text-xs">
+                        <div class="text-[#686660] text-center py-8 text-[11px]">載入對局或切換步數即可查看統計</div>
+                    </div>
+                    <div id="gmTopGamesBox" class="hidden pt-3 border-t border-[#22221f] space-y-1.5">
+                        <div class="text-[11px] text-[#686660]">大師實戰</div>
+                        <div id="gmTopGamesList" class="space-y-1 text-[11px]"></div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Chess.com 對局列表 -->
+        <section id="gamesListSection" class="hidden pt-4 border-t border-[#22221f] space-y-3">
+            <div class="flex items-baseline justify-between">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8c8a84]">對局列表 <span id="gamesCountLabel" class="font-mono font-normal text-[#686660] ml-1"></span></h2>
+                <span class="text-[11px] text-[#686660]">點擊列載入分析</span>
+            </div>
+            <div class="overflow-x-auto max-h-80 overflow-y-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="text-[#686660] sticky top-0 z-10 bg-[#111110] border-b border-[#22221f]">
+                        <tr>
+                            <th class="py-2 pr-3 font-medium">日期</th>
+                            <th class="py-2 px-3 font-medium">模式</th>
+                            <th class="py-2 px-3 font-medium">白方</th>
+                            <th class="py-2 px-3 font-medium">黑方</th>
+                            <th class="py-2 px-3 font-medium text-center">結果</th>
+                            <th class="py-2 pl-3 font-medium text-right">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="gamesTableBody" class="divide-y divide-[#1c1c19]"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- 貼上 PGN Modal -->
+    <div id="pgnModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="ui-card rounded-xl max-w-lg w-full p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-zinc-100">匯入 PGN</h3>
+                <button id="btnClosePgnModal" class="text-zinc-500 hover:text-zinc-200 text-sm px-1.5">✕</button>
+            </div>
+            <textarea id="pgnTextarea" rows="7" placeholder="貼上完整 PGN 棋譜..."
+                class="w-full bg-[#0d0d0f] border border-[#27272c] rounded-lg p-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-500"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <button id="btnLoadSampleGame" class="btn-minimal px-3 py-1.5 rounded-md text-xs font-medium">
+                    載入不朽對局範例
+                </button>
+                <div class="flex gap-2">
+                    <button id="btnCancelPgn" class="btn-minimal px-3.5 py-1.5 rounded-md text-xs font-medium">取消</button>
+                    <button id="btnImportPgn" class="btn-primary px-3.5 py-1.5 rounded-md text-xs font-semibold">載入並分析</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 對局模式設定 Modal -->
+    <div id="playSetupModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="ui-card rounded-xl max-w-md w-full p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-[#222227] pb-3">
+                <h3 class="text-sm font-semibold text-zinc-100">開啟新對局</h3>
+                <button id="btnClosePlayModal" class="text-zinc-500 hover:text-zinc-200 text-sm px-1.5">✕</button>
+            </div>
+
+            <!-- 對戰對手 -->
+            <div class="space-y-1.5">
+                <label class="text-xs text-zinc-400">模式</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" data-play-mode="ai" class="play-mode-opt py-2 px-3 rounded-lg border text-xs font-medium transition bg-[#232329] border-zinc-400 text-white">對戰實況主 AI</button>
+                    <button type="button" data-play-mode="local" class="play-mode-opt py-2 px-3 rounded-lg border text-xs font-medium transition bg-[#0d0d0f] border-[#27272c] text-zinc-400 hover:text-zinc-100">本機雙人</button>
+                </div>
+            </div>
+
+            <!-- AI 設定區塊 -->
+            <div id="playAiOptions" class="space-y-3.5">
+                <div class="space-y-1.5">
+                    <label class="text-xs text-zinc-400">執棋方</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" data-play-side="w" class="play-side-opt py-2 rounded-lg border text-xs font-medium transition bg-zinc-100 text-[#0d0d0f] border-zinc-100">執白</button>
+                        <button type="button" data-play-side="random" class="play-side-opt py-2 rounded-lg border text-xs font-medium transition bg-[#0d0d0f] border-[#27272c] text-zinc-400 hover:text-zinc-100">隨機</button>
+                        <button type="button" data-play-side="b" class="play-side-opt py-2 rounded-lg border text-xs font-medium transition bg-[#0d0d0f] border-[#27272c] text-zinc-400 hover:text-zinc-100">執黑</button>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="text-xs text-zinc-400">選擇電腦對手 <span class="text-[10px] text-zinc-500">(點擊立繪可自訂照片)</span></label>
+                    <input type="hidden" id="playAiLevel" value="advanced">
+                    <div id="playAiCardGrid" class="grid grid-cols-2 gap-2"></div>
+                </div>
+            </div>
+
+            <!-- 隱藏的本機立繪照片替換輸入 -->
+            <input type="file" id="portraitFileInput" accept="image/*" class="hidden">
+
+            <!-- 時間控制 (棋鐘) -->
+            <div class="space-y-1.5">
+                <label for="playTimeControl" class="text-xs text-zinc-400">時間控制</label>
+                <select id="playTimeControl" class="w-full bg-[#0d0d0f] border border-[#27272c] rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-zinc-500">
+                    <option value="unlimited" selected>不限時</option>
+                    <option value="180+2">3 + 2 (Blitz)</option>
+                    <option value="300+0">5 + 0 (Blitz)</option>
+                    <option value="600+0">10 + 0 (Rapid)</option>
+                </select>
+            </div>
+
+            <div class="flex items-center justify-between pt-3 border-t border-[#222227]">
+                <span class="text-[11px] text-zinc-500">對局結束可直接覆盤</span>
+                <div class="flex gap-2">
+                    <button id="btnCancelPlayModal" class="btn-minimal px-3.5 py-1.5 rounded-md text-xs font-medium">取消</button>
+                    <button id="btnStartPlayGame" class="btn-primary px-4 py-1.5 rounded-md text-xs font-semibold">開始</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 兵升變選擇 Modal -->
+    <div id="promotionModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="ui-card rounded-xl p-4 space-y-3 text-center max-w-xs w-full">
+            <h3 class="text-xs font-semibold text-zinc-200">選擇升變棋子</h3>
+            <div id="promotionChoices" class="grid grid-cols-4 gap-2"></div>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#1c1c21] border border-[#2e2e36] text-zinc-100 px-4 py-2 rounded-lg text-xs font-medium shadow-xl opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+        提示訊息
+    </div>
+
+    <script>
+    // =========================================================================
+    // 1. 全域狀態、常數、5 級著法分類與通用輔助函式
+    // =========================================================================
+    const state = {
+        chess: new Chess(),
+        history: [],        // verbose moves
+        fens: [],           // fens[0] = 起始盤面, fens[i] = 第 i 步後盤面
+        evals: [],          // 每個 ply 的白方視角評分 (centipawns)
+        bestMoves: [],      // 每個 ply 引擎推薦最佳著法 UCI
+        moveClasses: [],    // 每個 ply (1..N) 的分類 key
+        currentPly: 0,
+        flipped: false,
+        showArrow: true,
+        soundEnabled: true,
+        currentBestUci: null,
+        whiteName: 'White',
+        blackName: 'Black',
+        whiteRating: '',
+        blackRating: '',
+        gameResult: '*',
+        autoPlayTimer: null,
+        isAnalyzingGame: false,
+        cancelAnalysisFlag: false,
+        currentGames: [],
+        currentUsername: '',
+        rogerGameSummary: '載入對局或貼上 PGN 啦，讓我看看你這盤是全對還是在搞。',
+        rogerGameMood: '待命中',
+        // 對局模式狀態
+        playMode: {
+            active: false,
+            mode: 'ai',          // 'ai' | 'local'
+            playerColor: 'w',    // 'w' | 'b'
+            aiLevel: 'advanced',
+            aiThinking: false,
+            selectedSquare: null,
+            legalTargets: [],
+            pendingPromotion: null,
+            gameOver: false,
+            timeControl: 'unlimited',
+            whiteTime: 0,
+            blackTime: 0,
+            increment: 0,
+            clockTimer: null
+        }
+    };
+
+    const AI_LEVELS = {
+        beginner: {
+            name: '館長',
+            elo: '~800 Elo',
+            label: '館長 (~800)',
+            depth: 1,
+            maxMs: 90,
+            randomness: 140,
+            intro: '我就問，今天誰敢跟我下這盤？練起來！',
+            thinking: '等我一下，我講真的，這步下去你會怕...',
+            moveLines: [
+                '我就問你這手接不接得住！',
+                '不要跟我講那麼多，下棋看實力！',
+                '這就是專業，懂不懂啊！',
+                '我講真的，這步我已經練很久了！'
+            ],
+            captureLines: [
+                '直接把你這隻收掉，我就問你痛不痛！',
+                '你這樣不行啦，子力直接送我？'
+            ],
+            checkLines: [
+                '將軍！我就問你國王要往哪裡跑！'
+            ],
+            winLine: '我就問還有誰！回去再多練兩年啦！',
+            loseLine: '哎呀算你厲害，我今天沒熱身啦，再來一把！'
+        },
+        club: {
+            name: '統神',
+            elo: '~1300 Elo',
+            label: '統神 (~1300)',
+            depth: 2,
+            maxMs: 140,
+            randomness: 55,
+            intro: '太神啦！今天讓你見識一下什麼叫一代一代！',
+            thinking: '等一下喔，哇靠這步好像有點東西...',
+            moveLines: [
+                '太神啦！這步直接把你算死！',
+                '一代一代，你這棋下得跟沒睡飽一樣。',
+                '滑倒了！這波我真的沒看懂。'
+            ],
+            captureLines: [
+                '吃掉！這隻直接送我當宵夜。',
+                '哇靠，白送的我不客氣了！'
+            ],
+            checkLines: [
+                '將軍！快跑啊，國王要沒了！'
+            ],
+            winLine: '太神啦！這就是台灣第一神童的棋力！',
+            loseLine: '滑倒了啦！這盤算你偷雞成功，下一把！'
+        },
+        advanced: {
+            name: '超負荷',
+            elo: '~1750 Elo',
+            label: '超負荷 (~1750)',
+            depth: 3,
+            maxMs: 220,
+            randomness: 22,
+            intro: '我真的會謝，今天這盤棋我隨便下都贏你。',
+            thinking: '呃...這步怎麼怪怪的，我再看一下...',
+            moveLines: [
+                '我真的會謝，這步棋你在幹嘛？',
+                '這波我穩住，完全沒在怕的。',
+                '好啦好啦，這步算你勉強能看。'
+            ],
+            captureLines: [
+                '直接吃掉，你這子力擺著也是浪費。',
+                '收下啦，謝了兄弟。'
+            ],
+            checkLines: [
+                '將軍！看你怎麼解，我真的會笑。'
+            ],
+            winLine: '我就說吧，這盤根本不用認真。',
+            loseLine: '蛤？這也能輸？我今天鍵盤有問題！'
+        },
+        master: {
+            name: 'Toyz',
+            elo: '~2100+ Elo',
+            label: 'Toyz (~2100+)',
+            depth: 5,
+            maxMs: 420,
+            randomness: 0,
+            intro: '就這？你確定要跟我下這盤棋？',
+            thinking: '嗯...這步的算路有點意思，我算深一點。',
+            moveLines: [
+                '就這？你這步棋洞也太大了吧。',
+                '節奏完全在我這邊，慢慢收你。',
+                '不用急，這盤棋早就寫好劇本了。'
+            ],
+            captureLines: [
+                '直接拔掉，這交換你虧爛。',
+                '謝謝送子，下一手準備收尾。'
+            ],
+            checkLines: [
+                '將軍，現在開始怕了嗎？'
+            ],
+            winLine: '就這？回去再練個幾年再來挑戰我。',
+            loseLine: '可以啊，這盤算你有點料，算你贏。'
+        }
+    };
+
+    // 5 位角色高精細向量立繪 (200x200 寫實插畫級精修，支援點擊替換為本機照片)
+    const CHARACTER_PORTRAITS = {
+        // 羅杰9527：白牆背景、中分微亂黑瀏海、溫和眼神與微笑、黑T恤、胸前雙拳交叉
+        roger: `<svg viewBox="0 0 200 200" class="w-full h-full">
+            <defs>
+                <linearGradient id="rg2-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#dedcd7"/>
+                    <stop offset="100%" stop-color="#c4c1ba"/>
+                </linearGradient>
+                <radialGradient id="rg2-skin" cx="48%" cy="38%" r="60%">
+                    <stop offset="0%" stop-color="#f5d7c4"/>
+                    <stop offset="70%" stop-color="#e3baa2"/>
+                    <stop offset="100%" stop-color="#cfa187"/>
+                </radialGradient>
+                <linearGradient id="rg2-fist" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#f6dac8"/>
+                    <stop offset="100%" stop-color="#dab098"/>
+                </linearGradient>
+            </defs>
+            <rect width="200" height="200" fill="url(#rg2-bg)"/>
+            <!-- 黑T恤肩膀與胸口 -->
+            <path d="M22 200 C28 152, 48 134, 76 128 L124 128 C152 134, 172 152, 178 200 Z" fill="#18181b"/>
+            <path d="M77 127 Q100 144 123 127" fill="none" stroke="#2d2d32" stroke-width="4"/>
+            <!-- 脖子與鎖骨陰影 -->
+            <path d="M84 108 L84 134 Q100 143 116 134 L116 108 Z" fill="#d9b098"/>
+            <path d="M84 112 Q100 124 116 112 L116 121 Q100 130 84 121 Z" fill="#b88c74" opacity="0.5"/>
+            <!-- 雙耳 -->
+            <path d="M67 74 C62 74, 62 94, 69 96 Z" fill="#ddb39b"/>
+            <path d="M133 74 C138 74, 138 94, 131 96 Z" fill="#ddb39b"/>
+            <!-- 臉部輪廓 (偏修長鵝蛋臉) -->
+            <path d="M68 68 C68 38, 132 38, 132 68 C132 95, 118 118, 100 119 C82 118, 68 95, 68 68 Z" fill="url(#rg2-skin)"/>
+            <!-- 臉頰微紅暈 -->
+            <ellipse cx="81" cy="91" rx="8" ry="4" fill="#d98a7c" opacity="0.16"/>
+            <ellipse cx="119" cy="91" rx="8" ry="4" fill="#d98a7c" opacity="0.16"/>
+            <!-- 中分自然蓬鬆黑髮與細碎瀏海 -->
+            <path d="M65 76 C59 44, 73 22, 102 22 C131 22, 143 44, 135 76 C133 60, 127 46, 117 42 C112 52, 107 60, 103 63 C101 54, 100 46, 97 41 C91 49, 82 58, 74 62 C70 66, 68 71, 65 76 Z" fill="#17171a"/>
+            <path d="M97 41 C95 50, 91 58, 86 64 M104 42 C108 50, 113 58, 117 65" fill="none" stroke="#17171a" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M77 33 Q100 26 122 34" fill="none" stroke="#36363d" stroke-width="2" opacity="0.5"/>
+            <!-- 柔和眉眼 (帶眼白與臥蠶感) -->
+            <path d="M74 71 Q82 68 91 71.5" fill="none" stroke="#222226" stroke-width="3" stroke-linecap="round"/>
+            <path d="M126 71 Q118 68 109 71.5" fill="none" stroke="#222226" stroke-width="3" stroke-linecap="round"/>
+            <ellipse cx="83" cy="79" rx="6" ry="3.6" fill="#faf9f6"/>
+            <ellipse cx="117" cy="79" rx="6" ry="3.6" fill="#faf9f6"/>
+            <circle cx="83.5" cy="79" r="3.2" fill="#19191b"/>
+            <circle cx="116.5" cy="79" r="3.2" fill="#19191b"/>
+            <circle cx="84.7" cy="77.8" r="1" fill="#ffffff"/>
+            <circle cx="117.7" cy="77.8" r="1" fill="#ffffff"/>
+            <path d="M76 77 Q83 73.5 90 77 M110 77 Q117 73.5 124 77" fill="none" stroke="#1e1e21" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M78 84 Q83 86 88 84 M112 84 Q117 86 122 84" fill="none" stroke="#c79b82" stroke-width="1.2" opacity="0.7"/>
+            <!-- 鼻樑與鼻翼 -->
+            <path d="M99 80 L97.5 91 Q100 94 102.5 91" fill="none" stroke="#bc8e74" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M94 92 Q96 93.5 98 92.5 M106 92 Q104 93.5 102 92.5" fill="none" stroke="#b38268" stroke-width="1.5" stroke-linecap="round"/>
+            <!-- 淡定微笑嘴唇 -->
+            <path d="M89 102 Q100 107.5 111 102" fill="none" stroke="#9e675a" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M92 103.5 Q100 109.5 108 103.5" fill="#d99789" opacity="0.4"/>
+            <!-- 胸前雙臂交叉與握拳 (還原原圖左拳上、右拳下前交叉) -->
+            <!-- 後方手臂 -->
+            <path d="M148 200 L114 148 L96 160 L122 200 Z" fill="#deb49c" stroke="#9e745c" stroke-width="1.6"/>
+            <!-- 前方手臂 -->
+            <path d="M50 200 L88 152 L106 164 L78 200 Z" fill="#f0cdb8" stroke="#9e745c" stroke-width="1.6"/>
+            <!-- 左側高舉拳頭 -->
+            <g transform="translate(56, 134)">
+                <rect x="0" y="2" width="32" height="29" rx="11" fill="url(#rg2-fist)" stroke="#9a7058" stroke-width="1.8"/>
+                <path d="M8 9 L8 20 M15 7 L15 20 M22 8 L22 20" stroke="#bd8f76" stroke-width="1.7" stroke-linecap="round"/>
+                <path d="M21 18 Q29 19 29 26" fill="none" stroke="#9a7058" stroke-width="1.8" stroke-linecap="round"/>
+            </g>
+            <!-- 右側前景拳頭 -->
+            <g transform="translate(106, 146)">
+                <rect x="0" y="2" width="32" height="29" rx="11" fill="url(#rg2-fist)" stroke="#9a7058" stroke-width="1.8"/>
+                <path d="M9 8 L9 20 M16 7 L16 20 M23 9 L23 20" stroke="#bd8f76" stroke-width="1.7" stroke-linecap="round"/>
+                <path d="M11 18 Q3 19 3 26" fill="none" stroke="#9a7058" stroke-width="1.8" stroke-linecap="round"/>
+            </g>
+        </svg>`,
+
+        // 館長：健身房背景+紅字時鐘、全罩黑耳機、寸頭、寬厚斜方肌、雙臂刺青、黑背心、健美雙拳
+        beginner: `<svg viewBox="0 0 200 200" class="w-full h-full">
+            <defs>
+                <radialGradient id="gz2-bg" cx="50%" cy="30%" r="75%">
+                    <stop offset="0%" stop-color="#443b33"/>
+                    <stop offset="100%" stop-color="#141210"/>
+                </radialGradient>
+                <linearGradient id="gz2-skin" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#e8bf9f"/>
+                    <stop offset="55%" stop-color="#d29f7e"/>
+                    <stop offset="100%" stop-color="#b58060"/>
+                </linearGradient>
+            </defs>
+            <rect width="200" height="200" fill="url(#gz2-bg)"/>
+            <!-- 健身房牆面與白色 FITNESS 字樣剪影 + 紅字電子鐘 -->
+            <rect x="0" y="34" width="200" height="36" fill="#231f1b" opacity="0.85"/>
+            <text x="6" y="64" fill="#ffffff" opacity="0.16" font-family="sans-serif" font-weight="900" font-size="30" font-style="italic">GK FITNESS</text>
+            <rect x="52" y="18" width="24" height="12" rx="2" fill="#111111"/>
+            <text x="55" y="27" fill="#ef4444" font-family="monospace" font-size="8" opacity="0.85">1 15</text>
+            <!-- 極寬厚斜方肌與雙臂肌肉線條 -->
+            <path d="M-4 200 C2 138, 28 112, 68 102 L132 102 C172 112, 198 138, 204 200 Z" fill="url(#gz2-skin)"/>
+            <!-- 胸大肌與鎖骨立體陰影 -->
+            <path d="M68 136 Q84 156 100 144 Q116 156 132 136" fill="none" stroke="#8f5f45" stroke-width="3.2" opacity="0.75"/>
+            <line x1="100" y1="138" x2="100" y2="168" stroke="#8f5f45" stroke-width="2.5" opacity="0.7"/>
+            <ellipse cx="83" cy="144" rx="14" ry="8" fill="#f5d5bc" opacity="0.22"/>
+            <ellipse cx="117" cy="144" rx="14" ry="8" fill="#f5d5bc" opacity="0.22"/>
+            <!-- 雙臂與胸側大面積部落圖騰刺青 -->
+            <g fill="none" stroke="#22201e" stroke-linecap="round" opacity="0.84">
+                <path d="M18 136 C32 118, 52 116, 62 138" stroke-width="5"/>
+                <path d="M8 156 C24 136, 48 138, 56 160" stroke-width="4.5"/>
+                <path d="M22 174 C36 160, 50 162, 58 178" stroke-width="4"/>
+                <path d="M36 124 C46 130, 54 142, 66 146" stroke-width="3"/>
+                <path d="M182 136 C168 118, 148 116, 138 138" stroke-width="5"/>
+                <path d="M192 156 C176 136, 152 138, 144 160" stroke-width="4.5"/>
+                <path d="M178 174 C164 160, 150 162, 142 178" stroke-width="4"/>
+                <path d="M164 124 C154 130, 146 142, 134 146" stroke-width="3"/>
+            </g>
+            <!-- 黑色深V健美細帶背心 -->
+            <path d="M68 102 L77 102 L82 158 Q100 175 118 158 L123 102 L132 102 L137 200 L63 200 Z" fill="#131315"/>
+            <path d="M77 102 L82 158 Q100 175 118 158 L123 102" fill="none" stroke="#3f3f46" stroke-width="1.8"/>
+            <!-- 粗壯脖子與頸紋 -->
+            <path d="M77 86 L77 112 Q100 124 123 112 L123 86 Z" fill="#ce9a7a"/>
+            <path d="M80 102 Q100 109 120 102" fill="none" stroke="#9e6d50" stroke-width="1.5" opacity="0.6"/>
+            <!-- 全罩式黑色耳機 (帶金屬光澤) -->
+            <path d="M62 62 C62 20, 138 20, 138 62" fill="none" stroke="#18181b" stroke-width="9"/>
+            <rect x="52" y="54" width="15" height="34" rx="7" fill="#111113" stroke="#52525b" stroke-width="2"/>
+            <rect x="133" y="54" width="15" height="34" rx="7" fill="#111113" stroke="#52525b" stroke-width="2"/>
+            <line x1="56" y1="60" x2="56" y2="82" stroke="#a1a1aa" stroke-width="1.5" opacity="0.45"/>
+            <line x1="144" y1="60" x2="144" y2="82" stroke="#a1a1aa" stroke-width="1.5" opacity="0.45"/>
+            <!-- 剛毅國字臉與高光 -->
+            <path d="M66 64 C66 32, 134 32, 134 64 C134 90, 123 105, 100 107 C77 105, 66 90, 66 64 Z" fill="url(#gz2-skin)"/>
+            <!-- 貼頭皮寸頭 -->
+            <path d="M69 51 C74 34, 86 28, 100 28 C114 28, 126 34, 131 51 C123 41, 112 37, 100 37 C88 37, 77 41, 69 51 Z" fill="#1b1a1d"/>
+            <!-- 微仰視威嚴眉眼 -->
+            <path d="M75 59 Q83 56 91 59.5 M125 59 Q117 56 109 59.5" fill="none" stroke="#231f1d" stroke-width="3.2" stroke-linecap="round"/>
+            <ellipse cx="83" cy="66" rx="5.2" ry="3" fill="#f5f3ee"/>
+            <ellipse cx="117" cy="66" rx="5.2" ry="3" fill="#f5f3ee"/>
+            <circle cx="83" cy="65.2" r="2.7" fill="#161618"/>
+            <circle cx="117" cy="65.2" r="2.7" fill="#161618"/>
+            <!-- 挺直鼻樑與寬鼻翼 -->
+            <path d="M96 66 L94 78 Q100 82 106 78 L104 66" fill="none" stroke="#9e6c50" stroke-width="2.2" stroke-linecap="round"/>
+            <ellipse cx="97" cy="79" rx="2.2" ry="1.2" fill="#704833" opacity="0.7"/>
+            <ellipse cx="103" cy="79" rx="2.2" ry="1.2" fill="#704833" opacity="0.7"/>
+            <!-- 緊抿嘴唇 -->
+            <path d="M89 91 Q100 88.5 111 91" fill="none" stroke="#7d4c38" stroke-width="3" stroke-linecap="round"/>
+            <path d="M92 93.5 Q100 96 108 93.5" fill="none" stroke="#9e6b54" stroke-width="1.6"/>
+            <!-- 胸前緊握的粗壯雙拳 -->
+            <g transform="translate(48, 160)">
+                <rect x="0" y="0" width="42" height="34" rx="12" fill="#e6bc9c" stroke="#7d523a" stroke-width="2.2"/>
+                <path d="M10 8 L10 24 M20 6 L20 24 M30 8 L30 24" stroke="#a67458" stroke-width="2" stroke-linecap="round"/>
+                <path d="M16 14 C22 10, 30 14, 34 22" fill="none" stroke="#262423" stroke-width="2" opacity="0.5"/>
+            </g>
+            <g transform="translate(110, 160)">
+                <rect x="0" y="0" width="42" height="34" rx="12" fill="#e6bc9c" stroke="#7d523a" stroke-width="2.2"/>
+                <path d="M12 8 L12 24 M22 6 L22 24 M32 8 L32 24" stroke="#a67458" stroke-width="2" stroke-linecap="round"/>
+                <path d="M8 22 C14 14, 22 12, 28 18" fill="none" stroke="#262423" stroke-width="2.2" opacity="0.65"/>
+            </g>
+        </svg>`,
+
+        // 統神：灰白牆、蓬鬆黑髮、圓潤臉龐+小鬍子、黑襯衫白內袖、招牌前景雙掌推手
+        club: `<svg viewBox="0 0 200 200" class="w-full h-full">
+            <defs>
+                <linearGradient id="ts2-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#dcdbd4"/>
+                    <stop offset="100%" stop-color="#c3c2b9"/>
+                </linearGradient>
+                <radialGradient id="ts2-skin" cx="52%" cy="38%" r="60%">
+                    <stop offset="0%" stop-color="#ecc6ac"/>
+                    <stop offset="72%" stop-color="#d4a386"/>
+                    <stop offset="100%" stop-color="#bc896c"/>
+                </radialGradient>
+            </defs>
+            <rect width="200" height="200" fill="url(#ts2-bg)"/>
+            <!-- 黑色寬大短袖襯衫與白內搭袖口 -->
+            <path d="M16 200 C22 138, 48 114, 102 110 C152 114, 178 136, 188 200 Z" fill="#17191c"/>
+            <path d="M76 110 L102 140 L128 110 L118 106 L102 126 L86 106 Z" fill="#23262b"/>
+            <path d="M26 176 Q44 172 56 188 L46 200 L20 200 Z" fill="#e6e4dc"/>
+            <path d="M168 182 Q156 178 150 192 L160 200 L178 200 Z" fill="#e6e4dc"/>
+            <!-- 圓潤厚實臉型 -->
+            <path d="M72 72 C72 34, 148 34, 148 72 C148 104, 134 119, 110 120 C86 119, 72 104, 72 72 Z" fill="url(#ts2-skin)"/>
+            <!-- 蓬鬆微亂黑髮 (含左側翹起髮絲) -->
+            <path d="M70 76 C64 42, 82 18, 112 18 C142 18, 155 40, 149 75 C145 58, 138 45, 126 42 C114 39, 96 42, 86 48 C77 54, 73 64, 70 76 Z" fill="#141417"/>
+            <path d="M70 46 L61 48 L71 54 M148 42 L156 47 L149 53 M108 18 L114 13 L118 19" fill="#141417"/>
+            <!-- 招牌嚴肅微瞇眼神 -->
+            <path d="M84 65 Q93 61 103 65" fill="none" stroke="#18181b" stroke-width="3.4" stroke-linecap="round"/>
+            <path d="M116 65 Q126 61 135 65" fill="none" stroke="#18181b" stroke-width="3.4" stroke-linecap="round"/>
+            <ellipse cx="94" cy="72.5" rx="5.5" ry="2.7" fill="#f7f5f0"/>
+            <ellipse cx="125" cy="72.5" rx="5.5" ry="2.7" fill="#f7f5f0"/>
+            <circle cx="94" cy="72.5" r="2.7" fill="#141416"/>
+            <circle cx="125" cy="72.5" r="2.7" fill="#141416"/>
+            <path d="M87 70.5 Q94 68 101 70.5 M118 70.5 Q125 68 132 70.5" fill="none" stroke="#18181b" stroke-width="1.8"/>
+            <!-- 圓潤鼻頭 -->
+            <path d="M107 73 L105 84 Q110 88 115 84 L113 73" fill="none" stroke="#a6745a" stroke-width="2" stroke-linecap="round"/>
+            <!-- 經典八字小鬍子與厚唇 -->
+            <path d="M96 92 Q110 87 124 92" fill="none" stroke="#362c27" stroke-width="3.8" stroke-linecap="round" opacity="0.72"/>
+            <path d="M100 97.5 Q110 100.5 120 97.5" fill="none" stroke="#9e5d52" stroke-width="3.4" stroke-linecap="round"/>
+            <path d="M102 106 Q110 110 118 106" fill="none" stroke="#473c36" stroke-width="2.4" opacity="0.45"/>
+            <!-- 畫面右側：胸前立起左掌 (擋在臉下側) -->
+            <path d="M94 94 C98 90, 106 98, 113 114 L124 138 L106 146 L93 118 C89 109, 90 98, 94 94 Z" fill="#ecc7ae" stroke="#8f6149" stroke-width="1.8"/>
+            <path d="M114 136 L146 156 L134 174 L106 146 Z" fill="#dfb69a" stroke="#8f6149" stroke-width="1.6"/>
+            <!-- 畫面左側：超大前景右掌向前伸 (最具辨識度特徵) -->
+            <path d="M24 166 L32 200 L64 200 L56 164 Z" fill="#dfb598"/>
+            <path d="M29 86 C36 80, 46 86, 48 109 L53 102 C58 96, 65 100, 65 117 L65 146 C65 160, 56 172, 42 172 C29 172, 22 160, 22 142 L24 103 C24 93, 26 89, 29 86 Z" fill="#f3d2bc" stroke="#8f6149" stroke-width="2.2"/>
+            <path d="M34 91 L34 128 M42 94 L42 132 M53 110 L51 138" stroke="#c29276" stroke-width="1.9" stroke-linecap="round"/>
+            <path d="M36 144 Q46 148 54 140" fill="none" stroke="#b88469" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>`,
+
+        // 超負荷：米白牆+右木門背景、細框金屬眼鏡反光、招牌八字皺眉瞇眼、黑橘白灰條紋立領外套
+        advanced: `<svg viewBox="0 0 200 200" class="w-full h-full">
+            <defs>
+                <linearGradient id="cf2-bg" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#e5dfc8"/>
+                    <stop offset="70%" stop-color="#ddd5ba"/>
+                    <stop offset="70%" stop-color="#9e8762"/>
+                    <stop offset="100%" stop-color="#877250"/>
+                </linearGradient>
+                <radialGradient id="cf2-skin" cx="48%" cy="40%" r="60%">
+                    <stop offset="0%" stop-color="#efd1bf"/>
+                    <stop offset="72%" stop-color="#d7b19b"/>
+                    <stop offset="100%" stop-color="#be947c"/>
+                </radialGradient>
+            </defs>
+            <rect width="200" height="200" fill="url(#cf2-bg)"/>
+            <!-- 背景門框線與暗色海報角落 -->
+            <line x1="140" y1="0" x2="140" y2="200" stroke="#6b583c" stroke-width="3"/>
+            <rect x="0" y="68" width="22" height="44" fill="#2c2b29" opacity="0.65"/>
+            <!-- 黑色高領外套本體 -->
+            <path d="M4 200 L22 134 C44 120, 70 112, 100 112 C130 112, 156 120, 178 134 L196 200 Z" fill="#16171b"/>
+            <!-- 招牌 橘色 + 白色 + 灰色 三段橫向條紋 -->
+            <path d="M12 162 Q100 152 188 162 L191 175 Q100 165 9 175 Z" fill="#eb8a23"/>
+            <path d="M9 175 Q100 165 191 175 L193 185 Q100 175 7 185 Z" fill="#efede8"/>
+            <path d="M7 185 Q100 175 193 185 L196 200 L4 200 Z" fill="#52555d"/>
+            <!-- 灰色內搭衣與高立領口 -->
+            <path d="M70 116 L100 154 L130 116 Z" fill="#9fa1a4"/>
+            <path d="M52 114 L76 150 L86 120 Z" fill="#101114" stroke="#2d2f36" stroke-width="1.6"/>
+            <path d="M148 114 L124 150 L114 120 Z" fill="#101114" stroke="#2d2f36" stroke-width="1.6"/>
+            <!-- 胸前金色小字刺繡 -->
+            <line x1="122" y1="148" x2="148" y2="148" stroke="#d8bc82" stroke-width="2.2" stroke-dasharray="3 2" opacity="0.85"/>
+            <!-- 略圓潤帶無奈感的臉型 -->
+            <path d="M62 72 C62 36, 138 36, 138 72 C138 102, 124 120, 100 122 C76 120, 62 102, 62 72 Z" fill="url(#cf2-skin)"/>
+            <!-- 貼額短黑髮 -->
+            <path d="M60 70 C58 32, 80 20, 102 20 C126 20, 142 34, 140 70 C134 52, 122 44, 103 46 C84 46, 70 53, 60 70 Z" fill="#19191d"/>
+            <!-- 標誌性八字皺眉與眉心紋 -->
+            <path d="M72 67 Q83 62 93 69.5" fill="none" stroke="#222226" stroke-width="3.4" stroke-linecap="round"/>
+            <path d="M128 67 Q117 62 107 69.5" fill="none" stroke="#222226" stroke-width="3.4" stroke-linecap="round"/>
+            <path d="M97 66 L97 71 M103 66 L103 71" stroke="#b58870" stroke-width="1.4" opacity="0.7"/>
+            <!-- 瞇眼困惑神情 -->
+            <ellipse cx="81" cy="79" rx="5.5" ry="2.4" fill="#f5f3ee"/>
+            <ellipse cx="119" cy="79" rx="5.5" ry="2.4" fill="#f5f3ee"/>
+            <circle cx="81" cy="79" r="2.4" fill="#161618"/>
+            <circle cx="119" cy="79" r="2.4" fill="#161618"/>
+            <!-- 細框金屬矩形眼鏡與藍白反光 -->
+            <g>
+                <rect x="66" y="69" width="29" height="20" rx="5" fill="rgba(180,210,255,0.16)" stroke="#a8abb2" stroke-width="2.2"/>
+                <rect x="105" y="69" width="29" height="20" rx="5" fill="rgba(180,210,255,0.16)" stroke="#a8abb2" stroke-width="2.2"/>
+                <line x1="95" y1="77" x2="105" y2="77" stroke="#a8abb2" stroke-width="2.2"/>
+                <line x1="60" y1="76" x2="66" y2="76" stroke="#a8abb2" stroke-width="2"/>
+                <line x1="134" y1="76" x2="140" y2="76" stroke="#a8abb2" stroke-width="2"/>
+                <line x1="70" y1="74" x2="77" y2="72" stroke="#ffffff" stroke-width="1.8" opacity="0.55" stroke-linecap="round"/>
+                <line x1="109" y1="74" x2="116" y2="72" stroke="#ffffff" stroke-width="1.8" opacity="0.55" stroke-linecap="round"/>
+            </g>
+            <!-- 鼻子與委屈微張下彎嘴型 -->
+            <path d="M97 82 L95 92 Q100 95.5 105 92" fill="none" stroke="#b0826a" stroke-width="2" stroke-linecap="round"/>
+            <path d="M86 105 Q100 98.5 114 105" fill="none" stroke="#8f5547" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M91 106.5 Q100 103.5 109 106.5" fill="#6b3b30" opacity="0.45"/>
+        </svg>`,
+
+        // Toyz：米牆+褐色沙發背景、微低頭抬眼犀利直視、黑塗鴉T恤、正對鏡頭的前景指人手勢
+        master: `<svg viewBox="0 0 200 200" class="w-full h-full">
+            <defs>
+                <linearGradient id="tz2-bg" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#dad6cb"/>
+                    <stop offset="62%" stop-color="#c9c4b8"/>
+                    <stop offset="62%" stop-color="#8b8173"/>
+                    <stop offset="100%" stop-color="#6b6257"/>
+                </linearGradient>
+                <radialGradient id="tz2-skin" cx="48%" cy="38%" r="60%">
+                    <stop offset="0%" stop-color="#f2d0bc"/>
+                    <stop offset="72%" stop-color="#d9ae96"/>
+                    <stop offset="100%" stop-color="#c2937a"/>
+                </radialGradient>
+            </defs>
+            <rect width="200" height="200" fill="url(#tz2-bg)"/>
+            <!-- 沙發靠背圓角弧線 -->
+            <path d="M0 124 Q35 118 65 126 L135 126 Q168 118 200 124 L200 200 L0 200 Z" fill="#7c7264"/>
+            <!-- 黑色寬鬆T恤 + 紫標籤 + 胸前迷霧塗鴉 -->
+            <path d="M20 200 C26 140, 50 116, 98 114 C146 116, 174 140, 182 200 Z" fill="#151518"/>
+            <rect x="164" y="146" width="12" height="5" rx="1" transform="rotate(-14 164 146)" fill="#9333ea" opacity="0.85"/>
+            <ellipse cx="118" cy="160" rx="22" ry="12" fill="#8b5cf6" opacity="0.32"/>
+            <ellipse cx="112" cy="172" rx="26" ry="11" fill="#ea580c" opacity="0.34"/>
+            <!-- 臉部輪廓 (微低頭前傾視角) -->
+            <path d="M64 70 C64 36, 132 36, 132 70 C132 96, 118 116, 98 118 C78 116, 64 96, 64 70 Z" fill="url(#tz2-skin)"/>
+            <!-- 俐落微刺短髮 -->
+            <path d="M61 72 C56 36, 75 18, 100 18 C126 18, 141 36, 136 70 C131 53, 120 43, 105 43 C90 43, 76 52, 61 72 Z" fill="#18181b"/>
+            <path d="M74 26 L81 17 L89 24 M102 19 L112 15 L118 24 M124 26 L134 24 L132 34" fill="#18181b"/>
+            <!-- 微低頭抬眼犀利直視 (露下眼白、濃直眉) -->
+            <path d="M72 68 L90 71 M124 68 L106 71" stroke="#1b1b1e" stroke-width="3.4" stroke-linecap="round"/>
+            <ellipse cx="81" cy="79" rx="6.2" ry="4" fill="#faf9f6"/>
+            <ellipse cx="115" cy="79" rx="6.2" ry="4" fill="#faf9f6"/>
+            <circle cx="81.5" cy="78" r="3.4" fill="#141416"/>
+            <circle cx="114.5" cy="78" r="3.4" fill="#141416"/>
+            <circle cx="82.8" cy="76.8" r="1.1" fill="#ffffff"/>
+            <circle cx="115.8" cy="76.8" r="1.1" fill="#ffffff"/>
+            <path d="M74 76 Q81 73 88 76 M108 76 Q115 73 122 76" fill="none" stroke="#18181b" stroke-width="2"/>
+            <!-- 立體鼻頭與招牌微嘟抿唇 -->
+            <path d="M96 80 L94 92 Q98 96 102 92 L100 80" fill="none" stroke="#b8886e" stroke-width="2" stroke-linecap="round"/>
+            <path d="M87 103 Q98 106.5 109 102.5" fill="none" stroke="#9e5e52" stroke-width="3" stroke-linecap="round"/>
+            <path d="M90 105.5 Q98 110.5 106 105.5" fill="#d4897c" opacity="0.5"/>
+            <!-- 前景手臂與強烈透視「食指直指鏡頭」招牌手勢 -->
+            <path d="M40 200 L64 150 L92 158 L72 200 Z" fill="#e6bfa5" stroke="#966a52" stroke-width="1.6"/>
+            <g transform="translate(68, 124)">
+                <!-- 握拳掌部 -->
+                <rect x="2" y="12" width="48" height="35" rx="15" fill="#f0ceba" stroke="#91644c" stroke-width="2"/>
+                <!-- 捲曲的中指/無名指/小指 -->
+                <path d="M14 25 Q28 21 42 26 M16 34 Q28 31 40 35" fill="none" stroke="#b5856c" stroke-width="2.2" stroke-linecap="round"/>
+                <!-- 翹起的大拇指側面 -->
+                <path d="M22 14 C30 4, 44 6, 48 16 C44 20, 32 20, 22 14 Z" fill="#f5d7c4" stroke="#91644c" stroke-width="1.8"/>
+                <!-- 正對鏡頭的前景食指圓端 (高光強調距離感) -->
+                <ellipse cx="18" cy="14" rx="13" ry="10.5" fill="#f7dac7" stroke="#91644c" stroke-width="2.2"/>
+                <ellipse cx="17" cy="12.5" rx="6.5" ry="4.5" fill="#fcebe0" opacity="0.85"/>
+            </g>
+        </svg>`
+    };
+
+    const customPortraits = {};
+    let pendingPortraitKey = null;
+
+    function renderPortraitHTML(key) {
+        if (customPortraits[key]) {
+            return `<img src="${customPortraits[key]}" alt="${key}" class="w-full h-full object-cover">`;
+        }
+        return CHARACTER_PORTRAITS[key] || CHARACTER_PORTRAITS.roger;
+    }
+
+    function openPortraitPicker(key) {
+        pendingPortraitKey = key;
+        const input = document.getElementById('portraitFileInput');
+        if (input) {
+            input.value = '';
+            input.click();
+        }
+    }
+
+    function refreshAllPortraits() {
+        const rogerBox = document.getElementById('rogerPortraitBox');
+        if (rogerBox) rogerBox.innerHTML = renderPortraitHTML('roger');
+        renderPlayAiCards();
+        updatePlayOpponentCard();
+        updatePlayerHeaders();
+    }
+
+    const MOVE_CLASS_META = {
+        best:       { label: '佳著', symbol: '★', color: '#81b64c', textClass: 'text-[#81b64c]', bgBadge: '#81b64c' },
+        good:       { label: '好著', symbol: '✓', color: '#96bc4b', textClass: 'text-[#96bc4b]', bgBadge: '#7c9a5e' },
+        inaccuracy: { label: '疑問', symbol: '?!', color: '#f0c15c', textClass: 'text-[#f0c15c]', bgBadge: '#d4a23d' },
+        mistake:    { label: '誤著', symbol: '?', color: '#e6912c', textClass: 'text-[#e6912c]', bgBadge: '#d47b1e' },
+        blunder:    { label: '大漏', symbol: '??', color: '#ca3431', textClass: 'text-[#ca3431]', bgBadge: '#b8322f' }
+    };
+    const MOVE_CLASS_ORDER = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+
+    const SAMPLE_IMMORTAL_PGN = `[Event "London"]
+[Site "London ENG"]
+[Date "1851.06.21"]
+[White "Adolf Anderssen"]
+[Black "Lionel Kieseritzky"]
+[Result "1-0"]
+
+1. e4 e5 2. f4 exf4 3. Bc4 Qh4+ 4. Kf1 b5 5. Bxb5 Nf6 6. Nf3 Qh6 7. d3 Nh5 8. Nh4 Qg5 9. Nf5 c6 10. g4 Nf6 11. Rg1 cxb5 12. h4 Qg6 13. h5 Qg5 14. Qf3 Ng8 15. Bxf4 Qf6 16. Nc3 Bc5 17. Nd5 Qxb2 18. Bd6 Bxg1 19. e5 Qxa1+ 20. Ke2 Na6 21. Nxg7+ Kd8 22. Qf6+ Nxf6 23. Be7# 1-0`;
+
+    function cpToWinPct(cp) {
+        const clamped = Math.max(-1500, Math.min(1500, cp));
+        return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+    }
+
+    function winLossToMoveAcc(winLoss) {
+        if (winLoss <= 0.25) return 100;
+        const acc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+        return Math.max(0, Math.min(100, acc));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('opacity-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2400);
+    }
+
+    // Web Audio API 木質落子音效
+    let audioCtx = null;
+    function playChessSound(type = 'move') {
+        if (!state.soundEnabled) return;
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            if (type === 'capture') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(240, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.08);
+                gain.gain.setValueAtTime(0.24, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            } else if (type === 'check') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(320, now + 0.14);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            } else {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(85, now + 0.055);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            }
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.16);
+        } catch (e) {}
+    }
+
+    // 羅杰9527 逐手與整盤口頭禪講評
+    function updateRogerCoachForPly(ply) {
+        const moodEl = document.getElementById('rogerMoodTag');
+        const textEl = document.getElementById('coachSummaryText');
+        if (!moodEl || !textEl) return;
+
+        if (ply <= 0 || !state.moveClasses[ply]) {
+            moodEl.textContent = state.rogerGameMood;
+            textEl.textContent = state.rogerGameSummary;
+            return;
+        }
+        const cls = state.moveClasses[ply];
+        const move = state.history[ply - 1];
+        const side = move.color === 'w' ? '白方' : '黑方';
+        const bestUci = state.bestMoves[ply - 1];
+        const bestHint = bestUci ? `（引擎建議 ${bestUci.slice(0,2)}→${bestUci.slice(2,4)}）` : '';
+
+        const pool = {
+            best: {
+                mood: '全對',
+                lines: [
+                    `${side}這手 ${move.san} 全對！你真的很棒，這波完全不虧。`,
+                    `哇靠 ${move.san}，全對！這手下得跟開圖一樣。`,
+                    `這手 ${move.san} 沒毛病，全對，直接給過！`
+                ]
+            },
+            good: {
+                mood: '這波不虧',
+                lines: [
+                    `${side}走 ${move.san}，這波不虧，穩穩的沒事兒。`,
+                    `${move.san} 可以啦，全對方向，繼續保持。`
+                ]
+            },
+            inaccuracy: {
+                mood: '沒事兒',
+                lines: [
+                    `${side}走 ${move.san} 有點小軟喔，沒事兒沒事兒${bestHint}。`,
+                    `哎呀 ${move.san} 稍微虧了一點節奏，不過還救得回來${bestHint}。`
+                ]
+            },
+            mistake: {
+                mood: '2486 警告',
+                lines: [
+                    `${side}這手 ${move.san} 是不是在搞啊？2486 喔${bestHint}！`,
+                    `笑死，走 ${move.san} 幹嘛啦，這波直接虧爆${bestHint}。`
+                ]
+            },
+            blunder: {
+                mood: '完全法克',
+                lines: [
+                    `完全法克！${side}這手 ${move.san} 直接大漏，我真的會笑死${bestHint}！`,
+                    `2486！走 ${move.san} 直接把局勢送掉，完全法克${bestHint}！`
+                ]
+            }
+        };
+        const cfg = pool[cls] || pool.good;
+        moodEl.textContent = cfg.mood;
+        textEl.textContent = cfg.lines[ply % cfg.lines.length];
+    }
+
+    // 經典極簡西洋棋子 SVG
+    function getPieceSVG(color, type) {
+        const isW = color === 'w';
+        const fill = isW ? '#faf9f5' : '#232325';
+        const stroke = isW ? '#232325' : '#e6e4de';
+        const inner = isW ? '#232325' : '#cfcdc6';
+        const shapes = {
+            p: `<path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round"/>`,
+            r: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/></g>`,
+            n: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"/><circle cx="15" cy="15.5" r="1.2" fill="${inner}" stroke="none"/></g>`,
+            b: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" fill="none" stroke="${inner}" stroke-width="1.4"/></g>`,
+            q: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/></g>`,
+            k: `<g fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" fill="none"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0" fill="none" stroke="${inner}" stroke-width="1.3"/></g>`
+        };
+        return `<svg viewBox="0 0 45 45" class="w-[88%] h-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.35)]">${shapes[type] || ''}</svg>`;
+    }
+
+    // =========================================================================
+    // 2. 自研高速 0x88 Web Worker 引擎：Apex v9 GM
+    // =========================================================================
+    const APEX_V9_WORKER_CODE = `
+    const EMPTY=0, WP=1, WN=2, WB=3, WR=4, WQ=5, WK=6, BP=9, BN=10, BB=11, BR=12, BQ=13, BK=14;
+    const MG_VAL = [0, 82, 337, 365, 477, 1025, 20000];
+    const EG_VAL = [0, 94, 281, 297, 512, 936, 20000];
+    const PHASE_W = [0, 0, 1, 1, 2, 4, 0];
+
+    const PST_MG = [
+        null,
+        [0,0,0,0,0,0,0,0, 98,134,61,95,68,126,34,-11, -6,7,26,31,65,56,25,-20, -14,13,6,21,23,12,17,-23, -27,-2,-5,12,17,6,10,-25, -26,-4,-4,-10,3,3,33,-12, -35,-1,-20,-23,-15,24,38,-22, 0,0,0,0,0,0,0,0],
+        [-167,-89,-34,-49,61,-97,-15,-107, -73,-41,72,36,23,62,7,-17, -47,60,37,65,84,129,73,44, -9,17,19,53,37,69,18,22, -13,4,16,13,28,19,21,-8, -23,-9,12,10,19,17,25,-16, -29,-53,-12,-3,-1,18,-14,-19, -105,-21,-58,-33,-17,-28,-19,-23],
+        [-29,4,-82,-37,-25,-42,7,-8, -26,16,-18,-13,30,59,18,-47, -16,37,43,40,35,50,37,-2, -4,5,19,50,37,37,7,-2, -6,13,13,26,34,12,10,4, 0,15,15,15,14,27,18,10, 4,15,16,0,7,21,33,1, -33,-3,-14,-21,-13,-12,-39,-21],
+        [32,42,32,51,63,9,31,43, 27,32,58,62,80,67,26,44, -5,19,26,36,17,45,61,16, -24,-11,7,26,24,35,-8,-20, -36,-26,-12,-1,9,-7,6,-23, -45,-25,-16,-17,3,0,-5,-33, -44,-16,-20,-9,-1,11,-6,-71, -19,-13,1,17,16,7,-37,-26],
+        [-28,0,29,12,59,44,43,45, -24,-39,-5,1,-16,57,28,54, -13,-17,7,8,29,56,47,57, -27,-27,-16,-16,-1,17,-2,1, -9,-26,-9,-10,-2,-4,3,-3, -14,2,-11,-2,-5,2,14,5, -35,-8,11,2,8,15,-3,1, -1,-18,-9,10,-15,-25,-31,-50],
+        [-65,23,16,-15,-56,-34,2,13, 29,-1,-20,-7,-8,-4,-38,-29, -9,24,2,-16,-20,6,22,-22, -17,-20,-12,-27,-30,-25,-14,-36, -49,-1,-27,-39,-46,-44,-33,-51, -14,-14,-22,-46,-44,-30,-15,-27, 1,7,-8,-64,-43,-16,9,8, -15,36,12,-54,8,-28,24,14]
+    ];
+    const PST_EG = [
+        null,
+        [0,0,0,0,0,0,0,0, 178,173,158,134,147,132,165,187, 94,100,85,67,56,53,82,84, 32,24,13,5,-2,4,17,17, 13,9,-3,-7,-7,-8,3,-1, 4,7,-6,1,0,-5,-1,-8, 13,8,8,10,13,0,2,-7, 0,0,0,0,0,0,0,0],
+        [-58,-38,-13,-28,-31,-27,-63,-99, -25,-8,-25,-2,-9,-25,-24,-52, -24,-20,10,9,-1,-9,-19,-41, -17,3,22,22,22,11,8,-18, -18,-6,16,25,16,17,4,-18, -23,-3,-1,15,10,-3,-20,-22, -42,-20,-10,-5,-2,-20,-23,-44, -29,-51,-23,-15,-22,-18,-50,-64],
+        [-14,-21,-11,-8,-7,-9,-17,-24, -8,-4,7,-12,-3,-13,-4,-14, 2,-8,0,-1,-2,6,0,4, -3,9,12,9,14,10,3,2, -6,3,13,19,7,10,-3,-9, -12,-3,8,10,13,3,-7,-15, -14,-18,-7,-1,4,-9,-15,-27, -23,-9,-23,-5,-9,-16,-5,-17],
+        [13,10,18,15,12,12,8,5, 11,13,13,11,-3,3,8,3, 7,7,7,5,4,-3,-5,-3, 4,3,13,1,2,1,-1,2, 3,5,8,4,-5,-6,-8,-11, -4,0,-5,-1,-7,-12,-8,-16, -6,-6,0,2,-9,-9,-11,-3, -9,2,3,-1,-5,-13,4,-20],
+        [-9,22,22,27,27,19,10,20, -17,20,32,41,58,25,30,0, -20,6,9,49,47,35,19,9, 3,22,24,45,57,40,57,36, -18,28,19,47,31,34,39,23, -16,-27,15,6,9,17,10,5, -22,-23,-30,-16,-16,-23,-36,-32, -33,-28,-22,-43,-5,-32,-20,-41],
+        [-74,-35,-18,-18,-11,15,4,-17, -12,17,14,17,17,38,23,11, 10,17,23,15,20,45,44,13, -8,22,24,27,26,33,26,3, -18,-4,21,24,27,23,9,-11, -19,-3,11,21,23,16,7,-9, -27,-11,4,13,14,4,-5,-17, -53,-34,-21,-11,-28,-14,-24,-43]
+    ];
+
+    const N_OFF = [-33,-31,-18,-14,14,18,31,33];
+    const B_OFF = [-17,-15,15,17];
+    const R_OFF = [-16,-1,1,16];
+    const K_OFF = [-17,-16,-15,-1,1,15,16,17];
+
+    // 預先建構對數 LMR 表
+    const LMR_TABLE = Array.from({length: 32}, (_, d) =>
+        Array.from({length: 64}, (_, m) => (d === 0 || m === 0) ? 0 : Math.floor(0.75 + Math.log(d) * Math.log(m) / 2.25))
+    );
+
+    // Zobrist 與置換表
+    let seed = 0x9e3779b9;
+    function rand32() {
+        seed ^= seed << 13; seed >>>= 0;
+        seed ^= seed >>> 17; seed >>>= 0;
+        seed ^= seed << 5; seed >>>= 0;
+        return seed >>> 0;
+    }
+    const zPieceLo = new Uint32Array(16 * 128);
+    const zPieceHi = new Uint32Array(16 * 128);
+    for (let i = 0; i < 16 * 128; i++) { zPieceLo[i] = rand32(); zPieceHi[i] = rand32(); }
+    const zSideLo = rand32(), zSideHi = rand32();
+    const zCastleLo = new Uint32Array(16), zEpLo = new Uint32Array(128);
+    for (let i = 0; i < 16; i++) zCastleLo[i] = rand32();
+    for (let i = 0; i < 128; i++) zEpLo[i] = rand32();
+
+    const TT_SIZE = 1 << 18, TT_MASK = TT_SIZE - 1;
+    const ttKey = new Uint32Array(TT_SIZE);
+    const ttScore = new Int16Array(TT_SIZE);
+    const ttMove = new Int32Array(TT_SIZE);
+    const ttDepth = new Int8Array(TT_SIZE);
+    const ttFlag = new Uint8Array(TT_SIZE);
+
+    const board = new Int8Array(128);
+    let side = 0, castle = 0, ep = -1, hashLo = 0, hashHi = 0;
+    let wKingSq = 116, bKingSq = 4;
+    let nodes = 0, stopTime = 0, aborted = false;
+    let gmBonusUciSet = new Set();
+
+    const killer1 = new Int32Array(64), killer2 = new Int32Array(64);
+    const historyTbl = new Int32Array(2 * 128 * 128);
+    const undoStack = Array.from({length: 128}, () => ({ captured:0, castle:0, ep:-1, hashLo:0, hashHi:0, wKingSq:116, bKingSq:4 }));
+    let undoTop = 0;
+
+    function sqToUci(sq) { return String.fromCharCode(97 + (sq & 7)) + (8 - (sq >> 4)); }
+    function moveToUci(m) {
+        const f = m & 0x7f, t = (m >> 7) & 0x7f, p = (m >> 14) & 7;
+        return sqToUci(f) + sqToUci(t) + (p ? ['', '', 'n', 'b', 'r', 'q'][p] : '');
+    }
+
+    function loadFEN(fen) {
+        board.fill(0);
+        const parts = fen.trim().split(/\\s+/);
+        let r = 0, c = 0;
+        const map = { P:WP, N:WN, B:WB, R:WR, Q:WQ, K:WK, p:BP, n:BN, b:BB, r:BR, q:BQ, k:BK };
+        for (const ch of parts[0]) {
+            if (ch === '/') { r++; c = 0; }
+            else if (ch >= '1' && ch <= '8') c += (ch.charCodeAt(0) - 48);
+            else if (map[ch]) {
+                const sq = (r << 4) | c;
+                board[sq] = map[ch];
+                if (map[ch] === WK) wKingSq = sq;
+                if (map[ch] === BK) bKingSq = sq;
+                c++;
+            }
+        }
+        side = parts[1] === 'b' ? 1 : 0;
+        castle = 0;
+        if (parts[2]) {
+            if (parts[2].includes('K')) castle |= 1;
+            if (parts[2].includes('Q')) castle |= 2;
+            if (parts[2].includes('k')) castle |= 4;
+            if (parts[2].includes('q')) castle |= 8;
+        }
+        ep = (parts[3] && parts[3] !== '-') ? (((8 - parseInt(parts[3][1])) << 4) | (parts[3].charCodeAt(0) - 97)) : -1;
+        hashLo = 0; hashHi = 0;
+        for (let sq = 0; sq < 128; sq++) {
+            if (sq & 0x88) { sq += 7; continue; }
+            const p = board[sq];
+            if (p) { hashLo ^= zPieceLo[(p << 7) | sq]; hashHi ^= zPieceHi[(p << 7) | sq]; }
+        }
+        if (side) { hashLo ^= zSideLo; hashHi ^= zSideHi; }
+        hashLo ^= zCastleLo[castle];
+        if (ep >= 0) hashLo ^= zEpLo[ep];
+        undoTop = 0;
+    }
+
+    function isAttacked(sq, bySide) {
+        const pPawn = bySide === 0 ? WP : BP;
+        const pDir = bySide === 0 ? 16 : -16;
+        if (!((sq + pDir - 1) & 0x88) && board[sq + pDir - 1] === pPawn) return true;
+        if (!((sq + pDir + 1) & 0x88) && board[sq + pDir + 1] === pPawn) return true;
+        const pN = bySide === 0 ? WN : BN;
+        for (let i = 0; i < 8; i++) { const t = sq + N_OFF[i]; if (!(t & 0x88) && board[t] === pN) return true; }
+        const pK = bySide === 0 ? WK : BK;
+        for (let i = 0; i < 8; i++) { const t = sq + K_OFF[i]; if (!(t & 0x88) && board[t] === pK) return true; }
+        const pB = bySide === 0 ? WB : BB, pQ = bySide === 0 ? WQ : BQ, pR = bySide === 0 ? WR : BR;
+        for (let i = 0; i < 4; i++) {
+            let t = sq + B_OFF[i];
+            while (!(t & 0x88)) {
+                const p = board[t];
+                if (p) { if (p === pB || p === pQ) return true; break; }
+                t += B_OFF[i];
+            }
+        }
+        for (let i = 0; i < 4; i++) {
+            let t = sq + R_OFF[i];
+            while (!(t & 0x88)) {
+                const p = board[t];
+                if (p) { if (p === pR || p === pQ) return true; break; }
+                t += R_OFF[i];
+            }
+        }
+        return false;
+    }
+
+    function makeMove(m) {
+        const u = undoStack[undoTop++];
+        u.castle = castle; u.ep = ep; u.hashLo = hashLo; u.hashHi = hashHi;
+        u.wKingSq = wKingSq; u.bKingSq = bKingSq;
+        const f = m & 0x7f, t = (m >> 7) & 0x7f, promo = (m >> 14) & 7, flag = (m >> 17) & 3;
+        const p = board[f], cap = board[t];
+        u.captured = cap;
+
+        hashLo ^= zCastleLo[castle];
+        if (ep >= 0) hashLo ^= zEpLo[ep];
+        hashLo ^= zPieceLo[(p << 7) | f]; hashHi ^= zPieceHi[(p << 7) | f];
+        if (cap) { hashLo ^= zPieceLo[(cap << 7) | t]; hashHi ^= zPieceHi[(cap << 7) | t]; }
+
+        board[f] = EMPTY;
+        let placed = p;
+        if (promo) placed = (side << 3) | promo;
+        board[t] = placed;
+        hashLo ^= zPieceLo[(placed << 7) | t]; hashHi ^= zPieceHi[(placed << 7) | t];
+
+        if (flag === 1) { // EP
+            const capSq = side === 0 ? t + 16 : t - 16;
+            const epP = board[capSq];
+            u.captured = epP;
+            board[capSq] = EMPTY;
+            hashLo ^= zPieceLo[(epP << 7) | capSq]; hashHi ^= zPieceHi[(epP << 7) | capSq];
+        } else if (flag === 2) { // Castle
+            let rf, rt;
+            if (t === 118) { rf = 119; rt = 117; }
+            else if (t === 114) { rf = 112; rt = 115; }
+            else if (t === 6) { rf = 7; rt = 5; }
+            else { rf = 0; rt = 3; }
+            const rp = board[rf];
+            board[rf] = EMPTY; board[rt] = rp;
+            hashLo ^= zPieceLo[(rp << 7) | rf] ^ zPieceLo[(rp << 7) | rt];
+            hashHi ^= zPieceHi[(rp << 7) | rf] ^ zPieceHi[(rp << 7) | rt];
+        }
+
+        if (p === WK) wKingSq = t;
+        else if (p === BK) bKingSq = t;
+
+        if (f === 116 || t === 116) castle &= ~3;
+        if (f === 119 || t === 119) castle &= ~1;
+        if (f === 112 || t === 112) castle &= ~2;
+        if (f === 4 || t === 4) castle &= ~12;
+        if (f === 7 || t === 7) castle &= ~4;
+        if (f === 0 || t === 0) castle &= ~8;
+
+        ep = (flag === 3) ? ((f + t) >> 1) : -1;
+        if (ep >= 0) hashLo ^= zEpLo[ep];
+        hashLo ^= zCastleLo[castle];
+        side ^= 1; hashLo ^= zSideLo; hashHi ^= zSideHi;
+
+        const myKing = side === 1 ? wKingSq : bKingSq;
+        if (isAttacked(myKing, side)) { unmakeMove(m); return false; }
+        return true;
+    }
+
+    function unmakeMove(m) {
+        const u = undoStack[--undoTop];
+        side ^= 1;
+        const f = m & 0x7f, t = (m >> 7) & 0x7f, promo = (m >> 14) & 7, flag = (m >> 17) & 3;
+        const moved = promo ? ((side << 3) | 1) : board[t];
+        board[f] = moved;
+        if (flag === 1) {
+            board[t] = EMPTY;
+            board[side === 0 ? t + 16 : t - 16] = u.captured;
+        } else {
+            board[t] = u.captured;
+            if (flag === 2) {
+                let rf, rt;
+                if (t === 118) { rf = 119; rt = 117; }
+                else if (t === 114) { rf = 112; rt = 115; }
+                else if (t === 6) { rf = 7; rt = 5; }
+                else { rf = 0; rt = 3; }
+                board[rf] = board[rt]; board[rt] = EMPTY;
+            }
+        }
+        castle = u.castle; ep = u.ep; hashLo = u.hashLo; hashHi = u.hashHi;
+        wKingSq = u.wKingSq; bKingSq = u.bKingSq;
+    }
+
+    function genMoves(capturesOnly) {
+        const moves = [];
+        const myColor = side << 3;
+        for (let sq = 0; sq < 128; sq++) {
+            if (sq & 0x88) { sq += 7; continue; }
+            const p = board[sq];
+            if (!p || (p & 8) !== myColor) continue;
+            const pt = p & 7;
+            if (pt === 1) {
+                const dir = side === 0 ? -16 : 16;
+                const startRow = side === 0 ? 6 : 1;
+                const promoRow = side === 0 ? 0 : 7;
+                const one = sq + dir;
+                if (!capturesOnly && !(one & 0x88) && board[one] === EMPTY) {
+                    if ((one >> 4) === promoRow) {
+                        moves.push(sq | (one << 7) | (5 << 14), sq | (one << 7) | (4 << 14), sq | (one << 7) | (3 << 14), sq | (one << 7) | (2 << 14));
+                    } else {
+                        moves.push(sq | (one << 7));
+                        if ((sq >> 4) === startRow) {
+                            const two = one + dir;
+                            if (board[two] === EMPTY) moves.push(sq | (two << 7) | (3 << 17));
+                        }
+                    }
+                }
+                for (const dc of [-1, 1]) {
+                    const t = one + dc;
+                    if (t & 0x88) continue;
+                    const tp = board[t];
+                    if (tp && (tp & 8) !== myColor) {
+                        if ((t >> 4) === promoRow) moves.push(sq | (t << 7) | (5 << 14), sq | (t << 7) | (2 << 14));
+                        else moves.push(sq | (t << 7));
+                    } else if (t === ep) {
+                        moves.push(sq | (t << 7) | (1 << 17));
+                    }
+                }
+            } else if (pt === 2 || pt === 6) {
+                const offs = pt === 2 ? N_OFF : K_OFF;
+                for (let i = 0; i < 8; i++) {
+                    const t = sq + offs[i];
+                    if (t & 0x88) continue;
+                    const tp = board[t];
+                    if (!tp) { if (!capturesOnly) moves.push(sq | (t << 7)); }
+                    else if ((tp & 8) !== myColor) moves.push(sq | (t << 7));
+                }
+                if (pt === 6 && !capturesOnly && !isAttacked(sq, side ^ 1)) {
+                    if (side === 0) {
+                        if ((castle & 1) && !board[117] && !board[118] && !isAttacked(117, 1) && !isAttacked(118, 1)) moves.push(116 | (118 << 7) | (2 << 17));
+                        if ((castle & 2) && !board[115] && !board[114] && !board[113] && !isAttacked(115, 1) && !isAttacked(114, 1)) moves.push(116 | (114 << 7) | (2 << 17));
+                    } else {
+                        if ((castle & 4) && !board[5] && !board[6] && !isAttacked(5, 0) && !isAttacked(6, 0)) moves.push(4 | (6 << 7) | (2 << 17));
+                        if ((castle & 8) && !board[3] && !board[2] && !board[1] && !isAttacked(3, 0) && !isAttacked(2, 0)) moves.push(4 | (2 << 7) | (2 << 17));
+                    }
+                }
+            } else {
+                const offs = pt === 3 ? B_OFF : (pt === 4 ? R_OFF : K_OFF);
+                for (let i = 0; i < offs.length; i++) {
+                    let t = sq + offs[i];
+                    while (!(t & 0x88)) {
+                        const tp = board[t];
+                        if (!tp) { if (!capturesOnly) moves.push(sq | (t << 7)); }
+                        else {
+                            if ((tp & 8) !== myColor) moves.push(sq | (t << 7));
+                            break;
+                        }
+                        t += offs[i];
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
+    function evaluate() {
+        let mg = 0, eg = 0, phase = 0, wB = 0, bB = 0;
+        for (let sq = 0; sq < 128; sq++) {
+            if (sq & 0x88) { sq += 7; continue; }
+            const p = board[sq];
+            if (!p) continue;
+            const pt = p & 7, isB = (p & 8) !== 0;
+            const r = sq >> 4, c = sq & 7;
+            const idx = isB ? ((7 - r) * 8 + c) : (r * 8 + c);
+            phase += PHASE_W[pt];
+            let mVal = MG_VAL[pt] + PST_MG[pt][idx];
+            let eVal = EG_VAL[pt] + PST_EG[pt][idx];
+            if (pt === 3) { if (isB) bB++; else wB++; }
+            if (pt === 4) {
+                if (!isB && r === 1) { mVal += 18; eVal += 28; }
+                else if (isB && r === 6) { mVal += 18; eVal += 28; }
+            }
+            if (isB) { mg -= mVal; eg -= eVal; } else { mg += mVal; eg += eVal; }
+        }
+        if (wB >= 2) { mg += 28; eg += 42; }
+        if (bB >= 2) { mg -= 28; eg -= 42; }
+        const mgP = Math.min(24, phase), egP = 24 - mgP;
+        const score = ((mg * mgP + eg * egP) / 24) | 0;
+        return side === 0 ? score : -score;
+    }
+
+    function scoreMove(m, ttM, ply) {
+        if (m === ttM) return 2000000;
+        const f = m & 0x7f, t = (m >> 7) & 0x7f, promo = (m >> 14) & 7;
+        const cap = board[t];
+        let s = 0;
+        if (cap) s += 100000 + (MG_VAL[cap & 7] * 10 - MG_VAL[board[f] & 7]);
+        if (promo) s += 90000 + promo * 1000;
+        if (m === killer1[ply]) s += 80000;
+        else if (m === killer2[ply]) s += 70000;
+        s += historyTbl[(side << 14) | (f << 7) | t];
+        if (ply === 0 && gmBonusUciSet.size > 0 && gmBonusUciSet.has(moveToUci(m))) s += 65000;
+        return s;
+    }
+
+    function quiescence(alpha, beta) {
+        nodes++;
+        if ((nodes & 2047) === 0 && performance.now() > stopTime) { aborted = true; return 0; }
+        const standPat = evaluate();
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+        const moves = genMoves(true);
+        const scores = moves.map(m => scoreMove(m, 0, 63));
+        for (let i = 0; i < moves.length; i++) {
+            let bestIdx = i;
+            for (let j = i + 1; j < moves.length; j++) if (scores[j] > scores[bestIdx]) bestIdx = j;
+            const m = moves[bestIdx]; moves[bestIdx] = moves[i]; moves[i] = m;
+            const sc = scores[bestIdx]; scores[bestIdx] = scores[i]; scores[i] = sc;
+            const cap = board[(m >> 7) & 0x7f];
+            if (cap && standPat + MG_VAL[cap & 7] + 180 < alpha) continue;
+            if (!makeMove(m)) continue;
+            const val = -quiescence(-beta, -alpha);
+            unmakeMove(m);
+            if (aborted) return 0;
+            if (val >= beta) return beta;
+            if (val > alpha) alpha = val;
+        }
+        return alpha;
+    }
+
+    function negamax(depth, alpha, beta, ply, allowNull) {
+        nodes++;
+        if ((nodes & 2047) === 0 && performance.now() > stopTime) { aborted = true; return 0; }
+        const inCheck = isAttacked(side === 0 ? wKingSq : bKingSq, side ^ 1);
+        if (inCheck) depth++;
+        if (depth <= 0) return quiescence(alpha, beta);
+
+        const pvNode = (beta - alpha) > 1;
+        const ttIdx = hashLo & TT_MASK;
+        let ttM = 0;
+        if (ttKey[ttIdx] === hashHi) {
+            ttM = ttMove[ttIdx];
+            if (!pvNode && ttDepth[ttIdx] >= depth) {
+                const sc = ttScore[ttIdx], fl = ttFlag[ttIdx];
+                if (fl === 1) return sc;
+                if (fl === 2 && sc >= beta) return sc;
+                if (fl === 3 && sc <= alpha) return sc;
+            }
+        }
+
+        const staticEval = !inCheck ? evaluate() : 0;
+        if (!pvNode && !inCheck && depth <= 3 && staticEval - 85 * depth >= beta) return staticEval;
+
+        if (allowNull && !pvNode && !inCheck && depth >= 3 && staticEval >= beta) {
+            const oldEp = ep;
+            if (ep >= 0) hashLo ^= zEpLo[ep];
+            ep = -1; side ^= 1; hashLo ^= zSideLo; hashHi ^= zSideHi;
+            const nullScore = -negamax(depth - 3, -beta, -beta + 1, ply + 1, false);
+            side ^= 1; hashLo ^= zSideLo; hashHi ^= zSideHi;
+            ep = oldEp; if (ep >= 0) hashLo ^= zEpLo[ep];
+            if (aborted) return 0;
+            if (nullScore >= beta) return beta;
+        }
+
+        const moves = genMoves(false);
+        const scores = moves.map(m => scoreMove(m, ttM, ply));
+        let legal = 0, bestScore = -30000, bestM = 0, origAlpha = alpha;
+
+        for (let i = 0; i < moves.length; i++) {
+            let bestIdx = i;
+            for (let j = i + 1; j < moves.length; j++) if (scores[j] > scores[bestIdx]) bestIdx = j;
+            const m = moves[bestIdx]; moves[bestIdx] = moves[i]; moves[i] = m;
+            const sc = scores[bestIdx]; scores[bestIdx] = scores[i]; scores[i] = sc;
+
+            const isQuiet = !board[(m >> 7) & 0x7f] && !((m >> 14) & 7);
+            if (!pvNode && !inCheck && isQuiet && depth <= 2 && legal >= (4 + depth * 4)) continue;
+
+            if (!makeMove(m)) continue;
+            legal++;
+            let val;
+            if (legal === 1) {
+                val = -negamax(depth - 1, -beta, -alpha, ply + 1, true);
+            } else {
+                let red = (depth >= 3 && legal >= 4 && isQuiet && !inCheck) ? LMR_TABLE[Math.min(31, depth)][Math.min(63, legal)] : 0;
+                val = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1, true);
+                if (val > alpha && red > 0) val = -negamax(depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                if (val > alpha && val < beta) val = -negamax(depth - 1, -beta, -alpha, ply + 1, true);
+            }
+            unmakeMove(m);
+            if (aborted) return 0;
+
+            if (val > bestScore) {
+                bestScore = val; bestM = m;
+                if (val > alpha) {
+                    alpha = val;
+                    if (alpha >= beta) {
+                        if (isQuiet) {
+                            killer2[ply] = killer1[ply]; killer1[ply] = m;
+                            const hIdx = (side << 14) | ((m & 0x7f) << 7) | ((m >> 7) & 0x7f);
+                            historyTbl[hIdx] = Math.min(50000, historyTbl[hIdx] + depth * depth * 16);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (legal === 0) return inCheck ? (-29000 + ply) : 0;
+        ttKey[ttIdx] = hashHi; ttScore[ttIdx] = bestScore; ttMove[ttIdx] = bestM; ttDepth[ttIdx] = depth;
+        ttFlag[ttIdx] = bestScore <= origAlpha ? 3 : (bestScore >= beta ? 2 : 1);
+        return bestScore;
+    }
+
+    function extractPV(maxLen) {
+        const pv = [], made = [];
+        for (let i = 0; i < maxLen; i++) {
+            const idx = hashLo & TT_MASK;
+            if (ttKey[idx] !== hashHi || !ttMove[idx]) break;
+            const m = ttMove[idx];
+            if (!makeMove(m)) break;
+            made.push(m); pv.push(moveToUci(m));
+        }
+        for (let i = made.length - 1; i >= 0; i--) unmakeMove(made[i]);
+        return pv;
+    }
+
+    self.onmessage = function(e) {
+        const { id, fen, maxDepth = 6, maxMs = 600, randomness = 0, gmMoves = [], clearTT = false } = e.data;
+        if (clearTT) { ttKey.fill(0); historyTbl.fill(0); }
+        gmBonusUciSet = new Set(gmMoves || []);
+        loadFEN(fen);
+        killer1.fill(0); killer2.fill(0);
+        nodes = 0; aborted = false;
+        const t0 = performance.now();
+        stopTime = t0 + maxMs;
+
+        // 針對低難度 AI (館長 / 統神) 加入可控隨機失誤
+        if (randomness > 0) {
+            const rootMoves = genMoves(false);
+            const scored = [];
+            for (const m of rootMoves) {
+                if (!makeMove(m)) continue;
+                const sc = -negamax(Math.max(1, maxDepth - 1), -30000, 30000, 1, true);
+                unmakeMove(m);
+                if (!aborted) scored.push({ m, sc: sc + (Math.random() - 0.5) * randomness * 2 });
+            }
+            scored.sort((a, b) => b.sc - a.sc);
+            const best = scored[0] || { m: 0, sc: 0 };
+            const uci = best.m ? moveToUci(best.m) : '';
+            const whiteCp = side === 0 ? best.sc : -best.sc;
+            self.postMessage({ id, done: true, cp: whiteCp, bestUci: uci, pv: uci ? [uci] : [], depth: maxDepth, nodes, nps: Math.round(nodes / Math.max(0.001, (performance.now() - t0) / 1000)) });
+            return;
+        }
+
+        let bestCp = 0, bestUci = '', bestPv = [], reachedDepth = 0;
+        for (let d = 1; d <= maxDepth; d++) {
+            const sc = negamax(d, -30000, 30000, 0, true);
+            if (aborted && d > 1) break;
+            const pv = extractPV(8);
+            if (pv.length > 0) {
+                bestUci = pv[0]; bestPv = pv; bestCp = side === 0 ? sc : -sc; reachedDepth = d;
+                const dt = Math.max(0.001, (performance.now() - t0) / 1000);
+                self.postMessage({ id, done: false, cp: bestCp, bestUci, pv: bestPv, depth: d, nodes, nps: Math.round(nodes / dt) });
+            }
+            if (Math.abs(sc) > 28000 || performance.now() > stopTime) break;
+        }
+        const dt = Math.max(0.001, (performance.now() - t0) / 1000);
+        self.postMessage({ id, done: true, cp: bestCp, bestUci, pv: bestPv, depth: reachedDepth, nodes, nps: Math.round(nodes / dt) });
+    };
+    `;
+
+    // =========================================================================
+    // 3. 雙引擎管理 (Apex v9 GM 預設 + Stockfish 10 可切換)
+    // =========================================================================
+    let engineMode = 'apex';
+    let apexWorker = null, sfWorker = null;
+    let reqCounter = 0;
+    const pendingApex = new Map();
+    let sfResolver = null, sfBestInfo = { cp: 0, pv: [], depth: 0 };
+    const gmCache = new Map();
+
+    function initApexWorker() {
+        try {
+            const blob = new Blob([APEX_V9_WORKER_CODE], { type: 'application/javascript' });
+            apexWorker = new Worker(URL.createObjectURL(blob));
+            apexWorker.onmessage = (e) => {
+                const msg = e.data;
+                const entry = pendingApex.get(msg.id);
+                if (!entry) return;
+                if (entry.onProgress) entry.onProgress(msg);
+                if (msg.done) {
+                    pendingApex.delete(msg.id);
+                    entry.resolve(msg);
+                }
+            };
+        } catch (err) {
+            showToast('引擎初始化失敗');
+        }
+    }
+
+    function initStockfishWorker() {
+        return new Promise((resolve) => {
+            if (sfWorker) { resolve(true); return; }
+            try {
+                const code = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
+                sfWorker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+                let ready = false;
+                sfWorker.onmessage = (e) => {
+                    const line = typeof e.data === 'string' ? e.data : '';
+                    if (line === 'uciok' && !ready) { ready = true; resolve(true); }
+                    if (line.startsWith('info depth')) {
+                        const dM = line.match(/depth (\d+)/);
+                        const cpM = line.match(/score cp (-?\d+)/);
+                        const mateM = line.match(/score mate (-?\d+)/);
+                        const pvM = line.match(/ pv (.+)/);
+                        if (dM) sfBestInfo.depth = parseInt(dM[1]);
+                        if (cpM) sfBestInfo.cp = parseInt(cpM[1]);
+                        else if (mateM) sfBestInfo.cp = parseInt(mateM[1]) > 0 ? 29000 : -29000;
+                        if (pvM) sfBestInfo.pv = pvM[1].trim().split(/\s+/);
+                    } else if (line.startsWith('bestmove') && sfResolver) {
+                        const uci = line.split(' ')[1] || '';
+                        const res = sfResolver; sfResolver = null;
+                        res({ bestUci: uci, cp: sfBestInfo.cp, pv: sfBestInfo.pv, depth: sfBestInfo.depth, nps: 0 });
+                    }
+                };
+                sfWorker.postMessage('uci');
+                setTimeout(() => { if (!ready) resolve(false); }, 4000);
+            } catch (e) { resolve(false); }
+        });
+    }
+
+    function analyzePosition(fen, opts = {}) {
+        const { maxDepth = 6, maxMs = 550, randomness = 0, gmMoves = [], onProgress = null, forceApex = false } = opts;
+        if (engineMode === 'stockfish' && sfWorker && !forceApex) {
+            return new Promise((resolve) => {
+                const isBlackTurn = fen.split(' ')[1] === 'b';
+                sfBestInfo = { cp: 0, pv: [], depth: 0 };
+                sfResolver = (res) => {
+                    const whiteCp = isBlackTurn ? -res.cp : res.cp;
+                    resolve({ ...res, cp: whiteCp });
+                };
+                sfWorker.postMessage('stop');
+                sfWorker.postMessage(`position fen ${fen}`);
+                sfWorker.postMessage(`go depth ${Math.min(11, maxDepth + 3)} movetime ${maxMs}`);
+            });
+        }
+        return new Promise((resolve) => {
+            if (!apexWorker) initApexWorker();
+            const id = ++reqCounter;
+            pendingApex.set(id, { resolve, onProgress });
+            apexWorker.postMessage({ id, fen, maxDepth, maxMs, randomness, gmMoves });
+        });
+    }
+
+    function uciPvToSan(fen, pvUcis) {
+        if (!pvUcis || !pvUcis.length) return '-';
+        const tmp = new Chess(fen);
+        const sans = [];
+        for (const uci of pvUcis.slice(0, 6)) {
+            if (!uci || uci.length < 4) break;
+            const mv = tmp.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+            if (!mv) break;
+            sans.push(mv.san);
+        }
+        return sans.join(' ') || '-';
+    }
+
+    // =========================================================================
+    // 4. Lichess 特級大師對局庫 (Masters DB)
+    // =========================================================================
+    async function fetchMastersData(fen) {
+        if (gmCache.has(fen)) {
+            renderMastersPanel(gmCache.get(fen));
+            return gmCache.get(fen);
+        }
+        try {
+            const res = await fetch(`https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}&topGames=3&moves=5`);
+            if (!res.ok) throw new Error('API');
+            const data = await res.json();
+            gmCache.set(fen, data);
+            renderMastersPanel(data);
+            return data;
+        } catch (e) {
+            renderMastersPanel(null);
+            return null;
+        }
+    }
+
+    function renderMastersPanel(data) {
+        const nameEl = document.getElementById('gmOpeningName');
+        const ecoEl = document.getElementById('gmEcoBadge');
+        const listEl = document.getElementById('gmMovesList');
+        const topBox = document.getElementById('gmTopGamesBox');
+        const topList = document.getElementById('gmTopGamesList');
+        if (!data || !data.moves || data.moves.length === 0) {
+            ecoEl.textContent = '離譜面';
+            nameEl.textContent = '此局面已脫離特級大師開局庫';
+            listEl.innerHTML = `<div class="text-[#686660] text-center py-6 text-[11px]">無大師對局紀錄</div>`;
+            topBox.classList.add('hidden');
+            return;
+        }
+        ecoEl.textContent = data.opening?.eco || 'GM DB';
+        nameEl.textContent = data.opening?.name || '特級大師實戰局面';
+        listEl.innerHTML = data.moves.map(m => {
+            const total = m.white + m.draws + m.black;
+            const wp = Math.round((m.white / total) * 100);
+            const dp = Math.round((m.draws / total) * 100);
+            const bp = Math.max(0, 100 - wp - dp);
+            return `
+            <div class="flex items-center gap-2 py-1">
+                <span class="font-mono font-semibold text-[#eceae4] w-12 shrink-0">${m.san}</span>
+                <span class="font-mono text-[10px] text-[#787670] w-12 text-right shrink-0 tabular-nums">${total.toLocaleString()}</span>
+                <div class="flex-1 h-2 rounded-sm overflow-hidden flex bg-[#242421]">
+                    <div style="width:${wp}%" class="bg-[#e4e2dc]"></div>
+                    <div style="width:${dp}%" class="bg-[#686660]"></div>
+                    <div style="width:${bp}%" class="bg-[#2c2c29]"></div>
+                </div>
+                <span class="font-mono text-[10px] text-[#9e9c96] w-9 text-right tabular-nums">${wp}%</span>
+            </div>`;
+        }).join('');
+
+        if (data.topGames && data.topGames.length > 0) {
+            topBox.classList.remove('hidden');
+            topList.innerHTML = data.topGames.map(g => `
+                <div class="flex items-center justify-between text-[#9e9c96] py-0.5">
+                    <span class="truncate">${g.white.name} vs ${g.black.name}</span>
+                    <span class="font-mono text-[10px] text-[#686660] shrink-0 ml-2">${g.year || ''}</span>
+                </div>
+            `).join('');
+        } else {
+            topBox.classList.add('hidden');
+        }
+    }
+
+    // =========================================================================
+    // 5. 棋盤繪製、箭頭、評分條與吃子子力差
+    // =========================================================================
+    function updateEvalBarUI(cp) {
+        const pct = cpToWinPct(cp);
+        const fill = document.getElementById('evalBarFill');
+        const topT = document.getElementById('evalBarTextTop');
+        const botT = document.getElementById('evalBarTextBottom');
+        const badge = document.getElementById('liveScoreBadge');
+        fill.style.height = `${Math.max(4, Math.min(96, pct))}%`;
+        const isMate = Math.abs(cp) > 25000;
+        const label = isMate ? (cp > 0 ? '+M' : '-M') : `${cp >= 0 ? '+' : ''}${(cp / 100).toFixed(1)}`;
+        if (cp >= 0) {
+            botT.textContent = label; topT.textContent = '';
+            badge.className = 'px-2 py-0.5 rounded bg-[#eceae4] text-[#111110] font-mono font-bold text-xs min-w-[52px] text-center tabular-nums';
+        } else {
+            topT.textContent = label; botT.textContent = '';
+            badge.className = 'px-2 py-0.5 rounded bg-[#262623] text-[#eceae4] font-mono font-bold text-xs min-w-[52px] text-center tabular-nums';
+        }
+        badge.textContent = label;
+    }
+
+    function drawBoardArrow(uci) {
+        const svg = document.getElementById('boardArrowOverlay');
+        if (!svg) return;
+        svg.innerHTML = '';
+        if (!state.showArrow || !uci || uci.length < 4) return;
+        const fc = uci.charCodeAt(0) - 97, fr = 8 - parseInt(uci[1]);
+        const tc = uci.charCodeAt(2) - 97, tr = 8 - parseInt(uci[3]);
+        const x1 = (state.flipped ? 7 - fc : fc) * 100 + 50;
+        const y1 = (state.flipped ? 7 - fr : fr) * 100 + 50;
+        const x2 = (state.flipped ? 7 - tc : tc) * 100 + 50;
+        const y2 = (state.flipped ? 7 - tr : tr) * 100 + 50;
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+        if (len < 1) return;
+        const ux = dx / len, uy = dy / len;
+        const sx = x1 + ux * 16, sy = y1 + uy * 16;
+        const ex = x2 - ux * 22, ey = y2 - uy * 22;
+        svg.innerHTML = `
+            <defs><marker id="arrHead" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto">
+                <path d="M0,0 L4,2 L0,4 Z" fill="rgba(124, 154, 94, 0.85)"/>
+            </marker></defs>
+            <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="rgba(124, 154, 94, 0.85)" stroke-width="14" stroke-linecap="round" marker-end="url(#arrHead)"/>
+        `;
+    }
+
+    function updateCapturedPieces(fen) {
+        const startCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+        const curW = { p: 0, n: 0, b: 0, r: 0, q: 0 }, curB = { p: 0, n: 0, b: 0, r: 0, q: 0 };
+        const boardPart = fen.split(' ')[0];
+        for (const ch of boardPart) {
+            const low = ch.toLowerCase();
+            if (curW[low] !== undefined) {
+                if (ch === ch.toUpperCase()) curW[low]++;
+                else curB[low]++;
+            }
+        }
+        const vals = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+        const symsW = { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+        let wMat = 0, bMat = 0, wCapStr = '', bCapStr = '';
+        for (const k of ['q', 'r', 'b', 'n', 'p']) {
+            wMat += curW[k] * vals[k];
+            bMat += curB[k] * vals[k];
+            wCapStr += symsW[k].repeat(Math.max(0, startCounts[k] - curB[k]));
+            bCapStr += symsW[k].repeat(Math.max(0, startCounts[k] - curW[k]));
+        }
+        const diff = wMat - bMat;
+        const whiteText = `${wCapStr}${diff > 0 ? ` <span class="font-mono text-[#eceae4]">+${diff}</span>` : ''}`;
+        const blackText = `${bCapStr}${diff < 0 ? ` <span class="font-mono text-[#eceae4]">+${-diff}</span>` : ''}`;
+        document.getElementById('topCaptured').innerHTML = state.flipped ? whiteText : blackText;
+        document.getElementById('bottomCaptured').innerHTML = state.flipped ? blackText : whiteText;
+    }
+
+    function updatePlayerHeaders() {
+        const pm = state.playMode;
+        const topIsWhite = state.flipped;
+        document.getElementById('topPlayerName').textContent = topIsWhite ? state.whiteName : state.blackName;
+        document.getElementById('bottomPlayerName').textContent = topIsWhite ? state.blackName : state.whiteName;
+        document.getElementById('topPlayerRating').textContent = topIsWhite ? state.whiteRating : state.blackRating;
+        document.getElementById('bottomPlayerRating').textContent = topIsWhite ? state.blackRating : state.whiteRating;
+
+        const topAv = document.getElementById('topPlayerAvatar');
+        const botAv = document.getElementById('bottomPlayerAvatar');
+        const topDot = document.getElementById('topPlayerDot');
+        const botDot = document.getElementById('bottomPlayerDot');
+
+        topAv.classList.add('hidden'); botAv.classList.add('hidden');
+        topDot.classList.remove('hidden'); botDot.classList.remove('hidden');
+
+        if (pm.active && pm.mode === 'ai') {
+            const aiIsWhite = pm.playerColor === 'b';
+            const aiOnTop = (aiIsWhite && topIsWhite) || (!aiIsWhite && !topIsWhite);
+            const targetAv = aiOnTop ? topAv : botAv;
+            const targetDot = aiOnTop ? topDot : botDot;
+            targetAv.innerHTML = renderPortraitHTML(pm.aiLevel);
+            targetAv.classList.remove('hidden');
+            targetDot.classList.add('hidden');
+        }
+        document.getElementById('gameResultBadge').textContent = pm.active ? (pm.gameOver ? state.gameResult : '對局中') : (state.gameResult === '*' ? '就緒' : state.gameResult);
+    }
+
+    function renderBoard() {
+        const boardEl = document.getElementById('chessBoard');
+        const fen = state.fens[state.currentPly] || state.chess.fen();
+        const tmp = new Chess(fen);
+        const grid = tmp.board();
+        const lastMove = state.currentPly > 0 ? state.history[state.currentPly - 1] : null;
+        const moveCls = state.moveClasses[state.currentPly];
+        const inCheck = tmp.in_check();
+        const turnColor = tmp.turn();
+
+        boardEl.innerHTML = '';
+        for (let rIdx = 0; rIdx < 8; rIdx++) {
+            for (let cIdx = 0; cIdx < 8; cIdx++) {
+                const r = state.flipped ? 7 - rIdx : rIdx;
+                const c = state.flipped ? 7 - cIdx : cIdx;
+                const sqName = String.fromCharCode(97 + c) + (8 - r);
+                const piece = grid[r][c];
+                const isLight = (r + c) % 2 === 0;
+
+                const cell = document.createElement('div');
+                let cls = `relative flex items-center justify-center ${isLight ? 'sq-light' : 'sq-dark'}`;
+                if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) cls += ' sq-last-move';
+                if (state.playMode.active) {
+                    cls += ' sq-clickable';
+                    if (state.playMode.selectedSquare === sqName) cls += ' sq-selected';
+                }
+                if (inCheck && piece && piece.type === 'k' && piece.color === turnColor) cls += ' sq-check';
+                cell.className = cls;
+                cell.dataset.sq = sqName;
+
+                if (cIdx === 0) {
+                    const rankLbl = document.createElement('span');
+                    rankLbl.className = 'absolute top-0.5 left-1 text-[9px] font-mono font-semibold pointer-events-none select-none';
+                    rankLbl.style.color = isLight ? 'var(--coord-on-light)' : 'var(--coord-on-dark)';
+                    rankLbl.textContent = 8 - r;
+                    cell.appendChild(rankLbl);
+                }
+                if (rIdx === 7) {
+                    const fileLbl = document.createElement('span');
+                    fileLbl.className = 'absolute bottom-0.5 right-1 text-[9px] font-mono font-semibold pointer-events-none select-none';
+                    fileLbl.style.color = isLight ? 'var(--coord-on-light)' : 'var(--coord-on-dark)';
+                    fileLbl.textContent = String.fromCharCode(97 + c);
+                    cell.appendChild(fileLbl);
+                }
+
+                if (piece) {
+                    const wrap = document.createElement('div');
+                    wrap.className = 'w-full h-full flex items-center justify-center pointer-events-none piece-pop';
+                    wrap.innerHTML = getPieceSVG(piece.color, piece.type);
+                    cell.appendChild(wrap);
+                }
+
+                if (state.playMode.active && state.playMode.legalTargets.includes(sqName)) {
+                    const hint = document.createElement('div');
+                    hint.className = piece ? 'legal-capture' : 'legal-dot';
+                    cell.appendChild(hint);
+                }
+
+                if (!state.playMode.active && lastMove && lastMove.to === sqName && moveCls && MOVE_CLASS_META[moveCls]) {
+                    const meta = MOVE_CLASS_META[moveCls];
+                    const badge = document.createElement('div');
+                    badge.className = 'absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shadow z-20 badge-pop';
+                    badge.style.backgroundColor = meta.bgBadge;
+                    badge.textContent = meta.symbol;
+                    cell.appendChild(badge);
+                }
+
+                cell.addEventListener('click', () => handleSquareClick(sqName));
+                boardEl.appendChild(cell);
+            }
+        }
+        updateCapturedPieces(fen);
+        updatePlayerHeaders();
+        document.getElementById('moveCounterLabel').textContent = `${state.currentPly} / ${state.history.length}`;
+    }
+
+    // =========================================================================
+    // 6. 覆盤分析、CAPS 精準度與走步列表
+    // =========================================================================
+    async function runLiveAnalysis() {
+        if (state.playMode.active && !state.playMode.gameOver) return;
+        const fen = state.fens[state.currentPly] || state.chess.fen();
+        const depthEl = document.getElementById('engineDepthLabel');
+        const bestEl = document.getElementById('bestMoveLabel');
+        const pvEl = document.getElementById('pvLineLabel');
+
+        const gmData = await fetchMastersData(fen);
+        const gmMoves = gmData?.moves ? gmData.moves.slice(0, 4).map(m => m.uci) : [];
+
+        const res = await analyzePosition(fen, {
+            maxDepth: 7,
+            maxMs: 550,
+            gmMoves,
+            onProgress: (p) => {
+                if (p.bestUci) {
+                    updateEvalBarUI(p.cp);
+                    drawBoardArrow(p.bestUci);
+                    bestEl.textContent = uciPvToSan(fen, [p.bestUci]);
+                    pvEl.textContent = uciPvToSan(fen, p.pv);
+                    depthEl.textContent = `Apex v9 GM • D${p.depth} • ${(p.nps / 1000).toFixed(0)}k NPS`;
+                }
+            }
+        });
+        if (res && res.bestUci) {
+            state.currentBestUci = res.bestUci;
+            updateEvalBarUI(res.cp);
+            drawBoardArrow(res.bestUci);
+            bestEl.textContent = uciPvToSan(fen, [res.bestUci]);
+            pvEl.textContent = uciPvToSan(fen, res.pv);
+            depthEl.textContent = `${engineMode === 'stockfish' ? 'Stockfish 10' : 'Apex v9 GM'} • D${res.depth}`;
+        }
+    }
+
+    async function runFullGameAnalysis() {
+        if (state.history.length === 0) return;
+        state.isAnalyzingGame = true;
+        state.cancelAnalysisFlag = false;
+        const progBox = document.getElementById('analysisProgressBox');
+        const progBar = document.getElementById('analysisProgressBar');
+        const progText = document.getElementById('analysisProgressText');
+        progBox.classList.remove('hidden');
+
+        const total = state.fens.length;
+        state.evals = new Array(total).fill(0);
+        state.bestMoves = new Array(total).fill('');
+        state.moveClasses = new Array(total).fill(null);
+
+        const targetDepth = engineMode === 'stockfish' ? 9 : 6;
+        document.getElementById('reviewEngineTag').textContent = `${engineMode === 'stockfish' ? 'Stockfish 10' : 'Apex v9'} • D${targetDepth}`;
+
+        // 倒序分析 (終局 -> 開局) 預熱置換表
+        for (let i = total - 1; i >= 0; i--) {
+            if (state.cancelAnalysisFlag) break;
+            const res = await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260 });
+            state.evals[i] = res.cp || 0;
+            state.bestMoves[i] = res.bestUci || '';
+            const done = total - i;
+            progBar.style.width = `${Math.round((done / total) * 100)}%`;
+            progText.textContent = `分析中 ${done} / ${total}`;
+        }
+
+        // 計算 5 級著法分類與 CAPS 風格精準度
+        const wAccs = [], bAccs = [], wVols = [], bVols = [];
+        for (let ply = 1; ply < total; ply++) {
+            const mv = state.history[ply - 1];
+            const isW = mv.color === 'w';
+            const beforeWin = isW ? cpToWinPct(state.evals[ply - 1]) : (100 - cpToWinPct(state.evals[ply - 1]));
+            const afterWin = isW ? cpToWinPct(state.evals[ply]) : (100 - cpToWinPct(state.evals[ply]));
+            const playedUci = mv.from + mv.to + (mv.promotion || '');
+            const isBest = playedUci === state.bestMoves[ply - 1];
+            let winLoss = isBest ? 0 : Math.max(0, beforeWin - afterWin);
+            if (beforeWin > 93 || beforeWin < 7) winLoss *= 0.65;
+
+            let cls = 'good';
+            if (isBest || winLoss <= 1.2) cls = 'best';
+            else if (winLoss <= 4.5) cls = 'good';
+            else if (winLoss <= 10.0) cls = 'inaccuracy';
+            else if (winLoss <= 20.0) cls = 'mistake';
+            else cls = 'blunder';
+            state.moveClasses[ply] = cls;
+
+            const acc = winLossToMoveAcc(winLoss);
+            const vol = Math.max(0.5, Math.min(4, Math.abs(beforeWin - 50) < 35 ? 2.2 : 1.0));
+            if (isW) { wAccs.push(acc); wVols.push(vol); } else { bAccs.push(acc); bVols.push(vol); }
+        }
+
+        const calcCaps = (accs, vols) => {
+            if (!accs.length) return 0;
+            let wSum = 0, vSum = 0, hSum = 0;
+            for (let i = 0; i < accs.length; i++) {
+                wSum += accs[i] * vols[i]; vSum += vols[i];
+                hSum += 1 / Math.max(5, accs[i]);
+            }
+            const weighted = wSum / vSum;
+            const harmonic = accs.length / hSum;
+            return Math.max(0, Math.min(100, (weighted * 0.65 + harmonic * 0.35)));
+        };
+
+        const wAcc = calcCaps(wAccs, wVols);
+        const bAcc = calcCaps(bAccs, bVols);
+        renderReviewStats(wAcc, bAcc);
+        renderMoveList();
+        drawEvalChart();
+        renderBoard();
+        updateRogerCoachForPly(state.currentPly);
+
+        progBox.classList.add('hidden');
+        state.isAnalyzingGame = false;
+    }
+
+    function renderReviewStats(wAcc, bAcc) {
+        document.getElementById('revWhiteName').textContent = state.whiteName;
+        document.getElementById('revBlackName').textContent = state.blackName;
+        document.getElementById('whiteAccuracyVal').textContent = wAcc.toFixed(1);
+        document.getElementById('blackAccuracyVal').textContent = bAcc.toFixed(1);
+        const est = (a) => Math.round(400 + Math.pow(a / 100, 2.3) * 2300);
+        document.getElementById('whiteEstRating').textContent = `~${est(wAcc)}`;
+        document.getElementById('blackEstRating').textContent = `~${est(bAcc)}`;
+
+        const counts = { w: { best:0, good:0, inaccuracy:0, mistake:0, blunder:0 }, b: { best:0, good:0, inaccuracy:0, mistake:0, blunder:0 } };
+        for (let i = 1; i < state.moveClasses.length; i++) {
+            const c = state.moveClasses[i];
+            if (!c) continue;
+            counts[state.history[i - 1].color][c]++;
+        }
+
+        document.getElementById('moveStatsTable').innerHTML = MOVE_CLASS_ORDER.map(k => {
+            const m = MOVE_CLASS_META[k];
+            return `
+            <div class="grid grid-cols-3 items-center py-1 text-center">
+                <span class="font-mono font-semibold text-[#eceae4] tabular-nums">${counts.w[k]}</span>
+                <span class="${m.textClass} font-medium">${m.label}</span>
+                <span class="font-mono font-semibold text-[#b8b6b0] tabular-nums">${counts.b[k]}</span>
+            </div>`;
+        }).join('');
+
+        // 階段表現
+        const phases = [
+            { name: '開局', from: 1, to: Math.min(16, state.history.length) },
+            { name: '中局', from: 17, to: Math.min(50, state.history.length) },
+            { name: '殘局', from: 51, to: state.history.length }
+        ];
+        const phaseGrade = (from, to, color) => {
+            let bad = 0, tot = 0;
+            for (let p = from; p <= to; p++) {
+                if (state.history[p - 1]?.color !== color) continue;
+                tot++;
+                const c = state.moveClasses[p];
+                if (c === 'blunder') bad += 2.5;
+                else if (c === 'mistake') bad += 1.5;
+                else if (c === 'inaccuracy') bad += 0.5;
+            }
+            if (!tot) return '-';
+            const ratio = bad / tot;
+            if (ratio <= 0.15) return '★ 全對';
+            if (ratio <= 0.45) return '穩健';
+            if (ratio <= 0.9) return '偏軟';
+            return '崩盤';
+        };
+        document.getElementById('phaseAssessmentGrid').innerHTML = phases.map(ph => `
+            <div class="grid grid-cols-3 text-center py-0.5 text-[11px]">
+                <span class="text-[#eceae4]">${phaseGrade(ph.from, ph.to, 'w')}</span>
+                <span class="text-[#686660]">${ph.name}</span>
+                <span class="text-[#b8b6b0]">${phaseGrade(ph.from, ph.to, 'b')}</span>
+            </div>
+        `).join('');
+
+        // 羅杰整盤總結
+        const avg = (wAcc + bAcc) / 2;
+        if (avg >= 86) {
+            state.rogerGameMood = '全對大師';
+            state.rogerGameSummary = `這盤白方 ${wAcc.toFixed(1)}% / 黑方 ${bAcc.toFixed(1)}%，兩邊都全對喔！你真的很棒，點走步看看細節吧。`;
+        } else if (counts.w.blunder + counts.b.blunder >= 4) {
+            state.rogerGameMood = '完全法克';
+            state.rogerGameSummary = `笑死，整盤總共 ${counts.w.blunder + counts.b.blunder} 個大漏，完全法克！2486 現場，快點「下個失誤」看看在搞什麼。`;
+        } else {
+            state.rogerGameMood = '這波不虧';
+            state.rogerGameSummary = `覆盤完成！白方 ${wAcc.toFixed(1)}% / 黑方 ${bAcc.toFixed(1)}%，有好著也有小失誤，沒事兒沒事兒，一步一步看！`;
+        }
+    }
+
+    function renderMoveList() {
+        const box = document.getElementById('moveListContainer');
+        document.getElementById('tabMoveCountBadge').textContent = state.history.length;
+        if (!state.history.length) {
+            box.innerHTML = `<div class="text-[#686660] text-center py-12">尚無走步紀錄</div>`;
+            return;
+        }
+        let html = '';
+        for (let i = 0; i < state.history.length; i += 2) {
+            const num = (i >> 1) + 1;
+            const wm = state.history[i], bm = state.history[i + 1];
+            const wc = state.moveClasses[i + 1], bc = state.moveClasses[i + 2];
+            const wBadge = wc && MOVE_CLASS_META[wc] ? `<span class="${MOVE_CLASS_META[wc].textClass} ml-1">${MOVE_CLASS_META[wc].symbol}</span>` : '';
+            const bBadge = bc && MOVE_CLASS_META[bc] ? `<span class="${MOVE_CLASS_META[bc].textClass} ml-1">${MOVE_CLASS_META[bc].symbol}</span>` : '';
+            html += `
+            <div class="grid grid-cols-12 items-center py-1 px-1.5 rounded hover:bg-[#1b1b18]">
+                <span class="col-span-2 text-[#686660]">${num}.</span>
+                <button data-ply="${i + 1}" class="col-span-5 text-left px-1.5 py-0.5 rounded ${state.currentPly === i + 1 ? 'bg-[#2a2a26] text-white' : 'text-[#d6d4ce]'}">${wm.san}${wBadge}</button>
+                ${bm ? `<button data-ply="${i + 2}" class="col-span-5 text-left px-1.5 py-0.5 rounded ${state.currentPly === i + 2 ? 'bg-[#2a2a26] text-white' : 'text-[#b8b6b0]'}">${bm.san}${bBadge}</button>` : '<span class="col-span-5"></span>'}
+            </div>`;
+        }
+        box.innerHTML = html;
+        box.querySelectorAll('button[data-ply]').forEach(btn => {
+            btn.addEventListener('click', () => goToPly(parseInt(btn.dataset.ply)));
+        });
+    }
+
+    function drawEvalChart() {
+        const canvas = document.getElementById('evalChartCanvas');
+        if (!canvas || state.evals.length < 2) return;
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = Math.max(200, Math.floor(rect.width * devicePixelRatio));
+        canvas.height = Math.max(80, Math.floor(rect.height * devicePixelRatio));
+        const ctx = canvas.getContext('2d');
+        ctx.scale(devicePixelRatio, devicePixelRatio);
+        const w = rect.width, h = rect.height;
+        ctx.clearRect(0, 0, w, h);
+
+        ctx.strokeStyle = '#262623'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+        const n = state.evals.length;
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        for (let i = 0; i < n; i++) {
+            const x = (i / (n - 1)) * w;
+            const y = h - (cpToWinPct(state.evals[i]) / 100) * h;
+            ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+        ctx.fillStyle = 'rgba(232, 230, 225, 0.14)';
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+            const x = (i / (n - 1)) * w;
+            const y = h - (cpToWinPct(state.evals[i]) / 100) * h;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#e8e6e1'; ctx.lineWidth = 1.5; ctx.stroke();
+
+        const cx = (state.currentPly / (n - 1)) * w;
+        ctx.strokeStyle = '#7c9a5e'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+    }
+
+    function goToPly(ply) {
+        const clamped = Math.max(0, Math.min(state.history.length, ply));
+        const movedForward = clamped === state.currentPly + 1;
+        state.currentPly = clamped;
+        renderBoard();
+        renderMoveList();
+        drawEvalChart();
+        updateRogerCoachForPly(clamped);
+        if (movedForward && state.history[clamped - 1]) {
+            const m = state.history[clamped - 1];
+            playChessSound(m.san.includes('+') || m.san.includes('#') ? 'check' : (m.captured ? 'capture' : 'move'));
+        }
+        if (state.evals[clamped] !== undefined) updateEvalBarUI(state.evals[clamped]);
+        if (state.bestMoves[clamped]) drawBoardArrow(state.bestMoves[clamped]);
+        else drawBoardArrow('');
+        runLiveAnalysis();
+    }
+
+    function loadPgnGame(pgnText, autoAnalyze = true) {
+        stopAutoPlay();
+        stopPlayClock();
+        state.playMode.active = false;
+        document.getElementById('playModeBar').classList.add('hidden');
+        document.getElementById('playOpponentCard').classList.add('hidden');
+
+        const c = new Chess();
+        if (!c.load_pgn(pgnText)) {
+            showToast('PGN 格式無法解析，請檢查內容');
+            return;
+        }
+        const headers = c.header();
+        state.whiteName = headers.White || 'White';
+        state.blackName = headers.Black || 'Black';
+        state.whiteRating = headers.WhiteElo || '';
+        state.blackRating = headers.BlackElo || '';
+        state.gameResult = headers.Result || '*';
+        state.history = c.history({ verbose: true });
+
+        const replay = new Chess();
+        state.fens = [replay.fen()];
+        for (const m of state.history) { replay.move(m); state.fens.push(replay.fen()); }
+        state.evals = []; state.bestMoves = []; state.moveClasses = [];
+        state.currentPly = 0;
+
+        renderBoard();
+        renderMoveList();
+        showToast(`已載入對局 (${state.history.length} 步)`);
+        if (autoAnalyze) runFullGameAnalysis();
+    }
+
+    // =========================================================================
+    // 7. 對局模式 (館長 / 統神 / 超負荷 / Toyz 立繪 + 口頭禪 + 棋鐘)
+    // =========================================================================
+    let selectedPlayModeOpt = 'ai';
+    let selectedPlaySideOpt = 'w';
+
+    function renderPlayAiCards() {
+        const grid = document.getElementById('playAiCardGrid');
+        if (!grid) return;
+        const curLevel = document.getElementById('playAiLevel').value || 'advanced';
+        grid.innerHTML = Object.entries(AI_LEVELS).map(([key, cfg]) => {
+            const active = key === curLevel;
+            return `
+            <div data-ai-card="${key}" class="flex items-center gap-2.5 p-2 rounded-lg border cursor-pointer transition ${active ? 'bg-[#232320] border-[#e8e6e1]' : 'bg-[#121210] border-[#262623] hover:border-[#3c3c37]'}">
+                <div data-pick-portrait="${key}" title="點擊替換照片" class="w-11 h-11 rounded-md overflow-hidden border border-[#343430] shrink-0 bg-[#1a1a17]">
+                    ${renderPortraitHTML(key)}
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold text-[#f4f3ef] truncate">${cfg.name}</div>
+                    <div class="text-[10px] font-mono text-[#8c8a84]">${cfg.elo}</div>
+                </div>
+            </div>`;
+        }).join('');
+
+        grid.querySelectorAll('[data-ai-card]').forEach(card => {
+            card.addEventListener('click', () => {
+                document.getElementById('playAiLevel').value = card.dataset.aiCard;
+                renderPlayAiCards();
+            });
+        });
+        grid.querySelectorAll('[data-pick-portrait]').forEach(av => {
+            av.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openPortraitPicker(av.dataset.pickPortrait);
+            });
+        });
+    }
+
+    function updatePlayOpponentCard(customLine = null) {
+        const card = document.getElementById('playOpponentCard');
+        const pm = state.playMode;
+        if (!pm.active || pm.mode !== 'ai') {
+            card.classList.add('hidden');
+            return;
+        }
+        const cfg = AI_LEVELS[pm.aiLevel] || AI_LEVELS.advanced;
+        card.classList.remove('hidden');
+        document.getElementById('playOpponentPortrait').innerHTML = renderPortraitHTML(pm.aiLevel);
+        document.getElementById('playOpponentName').textContent = cfg.name;
+        document.getElementById('playOpponentElo').textContent = cfg.elo;
+        if (customLine) document.getElementById('playOpponentLine').textContent = customLine;
+    }
+
+    function formatClock(sec) {
+        const s = Math.max(0, Math.ceil(sec));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    function stopPlayClock() {
+        if (state.playMode.clockTimer) { clearInterval(state.playMode.clockTimer); state.playMode.clockTimer = null; }
+    }
+
+    function updateClockDisplays() {
+        const pm = state.playMode;
+        const topC = document.getElementById('topPlayerClock');
+        const botC = document.getElementById('bottomPlayerClock');
+        if (!pm.active || pm.timeControl === 'unlimited') {
+            topC.classList.add('hidden'); botC.classList.add('hidden');
+            return;
+        }
+        topC.classList.remove('hidden'); botC.classList.remove('hidden');
+        topC.textContent = formatClock(state.flipped ? pm.whiteTime : pm.blackTime);
+        botC.textContent = formatClock(state.flipped ? pm.blackTime : pm.whiteTime);
+    }
+
+    function startPlayClock() {
+        stopPlayClock();
+        const pm = state.playMode;
+        if (pm.timeControl === 'unlimited' || pm.gameOver) return;
+        pm.clockTimer = setInterval(() => {
+            if (pm.gameOver) { stopPlayClock(); return; }
+            const turn = state.chess.turn();
+            if (turn === 'w') pm.whiteTime -= 0.25; else pm.blackTime -= 0.25;
+            updateClockDisplays();
+            if (pm.whiteTime <= 0 || pm.blackTime <= 0) {
+                pm.gameOver = true;
+                stopPlayClock();
+                const winner = pm.whiteTime <= 0 ? '黑方超時勝' : '白方超時勝';
+                state.gameResult = pm.whiteTime <= 0 ? '0-1' : '1-0';
+                updatePlayModeUI(winner);
+                showToast(winner);
+            }
+        }, 250);
+    }
+
+    function updatePlayModeUI(overrideStatus = null) {
+        const pm = state.playMode;
+        const bar = document.getElementById('playModeBar');
+        const statusEl = document.getElementById('playStatusText');
+        const dotEl = document.getElementById('playTurnDot');
+        if (!pm.active) { bar.classList.add('hidden'); return; }
+        bar.classList.remove('hidden');
+        if (overrideStatus) {
+            statusEl.textContent = overrideStatus;
+            dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+            return;
+        }
+        if (pm.aiThinking) {
+            const cfg = AI_LEVELS[pm.aiLevel];
+            statusEl.textContent = `${cfg.name} 思考中...`;
+            dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+        } else {
+            const turnStr = state.chess.turn() === 'w' ? '輪到白方' : '輪到黑方';
+            statusEl.textContent = pm.gameOver ? '對局已結束' : turnStr;
+            dotEl.className = `w-2 h-2 rounded-full shrink-0 ${state.chess.turn() === 'w' ? 'bg-[#eceae4]' : 'bg-[#686660]'}`;
+        }
+    }
+
+    function startPlayGame() {
+        stopAutoPlay();
+        state.cancelAnalysisFlag = true;
+        const pm = state.playMode;
+        pm.mode = selectedPlayModeOpt;
+        pm.aiLevel = document.getElementById('playAiLevel').value || 'advanced';
+        pm.playerColor = selectedPlaySideOpt === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : selectedPlaySideOpt;
+        pm.timeControl = document.getElementById('playTimeControl').value;
+        pm.active = true;
+        pm.gameOver = false;
+        pm.aiThinking = false;
+        pm.selectedSquare = null;
+        pm.legalTargets = [];
+
+        if (pm.timeControl !== 'unlimited') {
+            const [base, inc] = pm.timeControl.split('+').map(Number);
+            pm.whiteTime = base; pm.blackTime = base; pm.increment = inc || 0;
+        }
+
+        state.chess = new Chess();
+        state.history = [];
+        state.fens = [state.chess.fen()];
+        state.evals = []; state.bestMoves = []; state.moveClasses = [];
+        state.currentPly = 0; state.gameResult = '*';
+        state.flipped = pm.mode === 'ai' && pm.playerColor === 'b';
+
+        if (pm.mode === 'ai') {
+            const cfg = AI_LEVELS[pm.aiLevel];
+            state.whiteName = pm.playerColor === 'w' ? '你' : cfg.name;
+            state.blackName = pm.playerColor === 'b' ? '你' : cfg.name;
+            state.whiteRating = pm.playerColor === 'w' ? '' : cfg.elo;
+            state.blackRating = pm.playerColor === 'b' ? '' : cfg.elo;
+            updatePlayOpponentCard(cfg.intro);
+        } else {
+            state.whiteName = '玩家 1 (白)'; state.blackName = '玩家 2 (黑)';
+            state.whiteRating = ''; state.blackRating = '';
+            updatePlayOpponentCard();
+        }
+
+        document.getElementById('playSetupModal').classList.add('hidden');
+        document.getElementById('playSetupModal').classList.remove('flex');
+        drawBoardArrow('');
+        updateClockDisplays();
+        startPlayClock();
+        updatePlayModeUI();
+        renderBoard();
+        renderMoveList();
+
+        if (pm.mode === 'ai' && pm.playerColor === 'b') triggerAiMove();
+    }
+
+    function handleSquareClick(sq) {
+        const pm = state.playMode;
+        if (!pm.active || pm.gameOver || pm.aiThinking) return;
+        if (pm.mode === 'ai' && state.chess.turn() !== pm.playerColor) return;
+
+        if (pm.selectedSquare && pm.legalTargets.includes(sq)) {
+            const movingPiece = state.chess.get(pm.selectedSquare);
+            const isPromo = movingPiece && movingPiece.type === 'p' && (sq[1] === '8' || sq[1] === '1');
+            if (isPromo) {
+                openPromotionModal(pm.selectedSquare, sq, movingPiece.color);
+            } else {
+                executePlayMove(pm.selectedSquare, sq, 'q');
+            }
+            return;
+        }
+
+        const p = state.chess.get(sq);
+        if (p && p.color === state.chess.turn()) {
+            pm.selectedSquare = sq;
+            pm.legalTargets = state.chess.moves({ square: sq, verbose: true }).map(m => m.to);
+        } else {
+            pm.selectedSquare = null;
+            pm.legalTargets = [];
+        }
+        renderBoard();
+    }
+
+    function openPromotionModal(from, to, color) {
+        const modal = document.getElementById('promotionModal');
+        const box = document.getElementById('promotionChoices');
+        box.innerHTML = ['q', 'r', 'b', 'n'].map(pt => `
+            <button data-pt="${pt}" class="p-2 rounded-lg bg-[#1d1d1a] hover:bg-[#2a2a26] border border-[#32322d] flex items-center justify-center aspect-square">
+                ${getPieceSVG(color, pt)}
+            </button>
+        `).join('');
+        box.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                modal.classList.add('hidden'); modal.classList.remove('flex');
+                executePlayMove(from, to, btn.dataset.pt);
+            });
+        });
+        modal.classList.remove('hidden'); modal.classList.add('flex');
+    }
+
+    function executePlayMove(from, to, promotion = 'q') {
+        const pm = state.playMode;
+        const mv = state.chess.move({ from, to, promotion });
+        if (!mv) return;
+        if (pm.timeControl !== 'unlimited' && pm.increment > 0) {
+            if (mv.color === 'w') pm.whiteTime += pm.increment; else pm.blackTime += pm.increment;
+        }
+        pm.selectedSquare = null; pm.legalTargets = [];
+        state.history.push(mv);
+        state.fens.push(state.chess.fen());
+        state.currentPly = state.history.length;
+        drawBoardArrow('');
+        playChessSound(mv.san.includes('+') || mv.san.includes('#') ? 'check' : (mv.captured ? 'capture' : 'move'));
+        renderBoard();
+        renderMoveList();
+        updateClockDisplays();
+
+        if (checkPlayGameOver()) return;
+        updatePlayModeUI();
+        if (pm.mode === 'ai' && state.chess.turn() !== pm.playerColor) {
+            triggerAiMove();
+        }
+    }
+
+    async function triggerAiMove() {
+        const pm = state.playMode;
+        const cfg = AI_LEVELS[pm.aiLevel] || AI_LEVELS.advanced;
+        pm.aiThinking = true;
+        updatePlayModeUI();
+        updatePlayOpponentCard(cfg.thinking);
+
+        const res = await analyzePosition(state.chess.fen(), {
+            maxDepth: cfg.depth,
+            maxMs: cfg.maxMs,
+            randomness: cfg.randomness,
+            forceApex: true
+        });
+        pm.aiThinking = false;
+        if (!pm.active || pm.gameOver || !res.bestUci) return;
+
+        const from = res.bestUci.slice(0, 2), to = res.bestUci.slice(2, 4), promo = res.bestUci[4] || 'q';
+        const mv = state.chess.move({ from, to, promotion: promo });
+        if (!mv) return;
+        if (pm.timeControl !== 'unlimited' && pm.increment > 0) {
+            if (mv.color === 'w') pm.whiteTime += pm.increment; else pm.blackTime += pm.increment;
+        }
+        state.history.push(mv);
+        state.fens.push(state.chess.fen());
+        state.currentPly = state.history.length;
+        playChessSound(mv.san.includes('+') || mv.san.includes('#') ? 'check' : (mv.captured ? 'capture' : 'move'));
+        renderBoard();
+        renderMoveList();
+        updateClockDisplays();
+
+        if (!checkPlayGameOver()) {
+            let linePool = cfg.moveLines;
+            if (mv.san.includes('+')) linePool = cfg.checkLines;
+            else if (mv.captured) linePool = cfg.captureLines;
+            updatePlayOpponentCard(linePool[Math.floor(Math.random() * linePool.length)]);
+            updatePlayModeUI();
+        }
+    }
+
+    function checkPlayGameOver() {
+        const pm = state.playMode;
+        if (!state.chess.game_over()) return false;
+        pm.gameOver = true;
+        stopPlayClock();
+        let msg = '和棋';
+        state.gameResult = '1/2-1/2';
+        if (state.chess.in_checkmate()) {
+            const winnerColor = state.chess.turn() === 'w' ? 'b' : 'w';
+            state.gameResult = winnerColor === 'w' ? '1-0' : '0-1';
+            msg = winnerColor === 'w' ? '白方將死獲勝' : '黑方將死獲勝';
+            if (pm.mode === 'ai') {
+                const cfg = AI_LEVELS[pm.aiLevel];
+                updatePlayOpponentCard(winnerColor === pm.playerColor ? cfg.loseLine : cfg.winLine);
+            }
+        }
+        updatePlayModeUI(msg);
+        showToast(`${msg}，可點擊「結束覆盤」查看分析`);
+        return true;
+    }
+
+    function finishPlayAndAnalyze() {
+        stopPlayClock();
+        state.playMode.active = false;
+        state.playMode.selectedSquare = null;
+        state.playMode.legalTargets = [];
+        document.getElementById('playModeBar').classList.add('hidden');
+        document.getElementById('playOpponentCard').classList.add('hidden');
+        renderBoard();
+        if (state.history.length > 0) {
+            showToast('正在以 Apex v9 進行覆盤分析...');
+            runFullGameAnalysis();
+        }
+    }
+
+    // =========================================================================
+    // 8. Chess.com API 與勝率儀表板
+    // =========================================================================
+    async function fetchChessComArchives(username) {
+        const user = username.trim().toLowerCase();
+        if (!user) { showToast('請輸入 Chess.com 帳號'); return; }
+        state.currentUsername = user;
+        try {
+            showToast(`正在讀取 ${user} 的對局月份...`);
+            const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
+            if (!res.ok) throw new Error('找不到該帳號');
+            const data = await res.json();
+            const archives = (data.archives || []).slice().reverse();
+            const sel = document.getElementById('archiveSelect');
+            sel.disabled = false;
+            sel.innerHTML = archives.map(u => {
+                const parts = u.split('/');
+                return `<option value="${u}">${parts[parts.length - 2]}-${parts[parts.length - 1]}</option>`;
+            }).join('');
+            if (archives.length > 0) await loadChessComMonth(archives[0]);
+            else showToast('此帳號尚無對局紀錄');
+        } catch (e) {
+            showToast(`讀取失敗：${e.message}`);
+        }
+    }
+
+    async function loadChessComMonth(url) {
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            const games = (data.games || []).filter(g => g.pgn).reverse();
+            state.currentGames = games;
+            renderWinRateDashboard(games, url);
+            renderGamesTable(games);
+        } catch (e) {
+            showToast('月份對局讀取失敗');
+        }
+    }
+
+    function renderWinRateDashboard(games, url) {
+        const sec = document.getElementById('winRateDashboard');
+        if (!games.length) { sec.classList.add('hidden'); return; }
+        sec.classList.remove('hidden');
+        const user = state.currentUsername;
+        const parts = url.split('/');
+        document.getElementById('dashPlayerLabel').textContent = user;
+        document.getElementById('dashPeriodLabel').textContent = `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+
+        let w = 0, d = 0, l = 0, wG = 0, wW = 0, bG = 0, bW = 0;
+        const tcMap = {}, trend = [];
+        games.slice().reverse().forEach((g, idx) => {
+            const isW = g.white.username.toLowerCase() === user;
+            const myRes = isW ? g.white.result : g.black.result;
+            const isWin = myRes === 'win';
+            const isDraw = ['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'].includes(myRes);
+            if (isWin) w++; else if (isDraw) d++; else l++;
+            if (isW) { wG++; if (isWin) wW++; } else { bG++; if (isWin) bW++; }
+            const tc = g.time_class || 'other';
+            tcMap[tc] = (tcMap[tc] || 0) + 1;
+            trend.push((w / (idx + 1)) * 100);
+        });
+
+        const tot = games.length;
+        const wr = Math.round((w / tot) * 100);
+        document.getElementById('dashWinRateCenter').textContent = `${wr}%`;
+        document.getElementById('dashTotalGames').textContent = `共 ${tot} 局`;
+        document.getElementById('dashWinBadge').textContent = `勝 ${w}`;
+        document.getElementById('dashDrawBadge').textContent = `和 ${d}`;
+        document.getElementById('dashLossBadge').textContent = `負 ${l}`;
+
+        const wPct = wG ? Math.round((wW / wG) * 100) : 0;
+        const bPct = bG ? Math.round((bW / bG) * 100) : 0;
+        document.getElementById('dashWhiteStat').textContent = `${wPct}% (${wW}/${wG})`;
+        document.getElementById('dashWhiteBar').style.width = `${wPct}%`;
+        document.getElementById('dashBlackStat').textContent = `${bPct}% (${bW}/${bG})`;
+        document.getElementById('dashBlackBar').style.width = `${bPct}%`;
+        document.getElementById('dashTimeClassList').innerHTML = Object.entries(tcMap).map(([k, v]) => `<span>${k}: <strong class="text-[#d6d4ce]">${v}</strong></span>`).join('');
+
+        // Donut
+        const dc = document.getElementById('winDonutCanvas');
+        dc.width = 160; dc.height = 160;
+        const dctx = dc.getContext('2d');
+        const segs = [{ v: w, c: '#34d399' }, { v: d, c: '#787670' }, { v: l, c: '#fb7185' }];
+        let start = -Math.PI / 2;
+        segs.forEach(s => {
+            const ang = (s.v / tot) * Math.PI * 2;
+            dctx.beginPath(); dctx.arc(80, 80, 62, start, start + ang);
+            dctx.strokeStyle = s.c; dctx.lineWidth = 14; dctx.stroke();
+            start += ang;
+        });
+
+        // Trend
+        const tcCan = document.getElementById('winTrendCanvas');
+        const rect = tcCan.getBoundingClientRect();
+        tcCan.width = Math.max(200, Math.floor(rect.width * devicePixelRatio));
+        tcCan.height = Math.max(90, Math.floor(rect.height * devicePixelRatio));
+        const tctx = tcCan.getContext('2d');
+        tctx.scale(devicePixelRatio, devicePixelRatio);
+        const tw = rect.width, th = rect.height;
+        tctx.beginPath();
+        trend.forEach((v, i) => {
+            const x = (i / Math.max(1, trend.length - 1)) * tw;
+            const y = th - (v / 100) * (th - 10) - 5;
+            if (i === 0) tctx.moveTo(x, y); else tctx.lineTo(x, y);
+        });
+        tctx.strokeStyle = '#7c9a5e'; tctx.lineWidth = 2; tctx.stroke();
+    }
+
+    function renderGamesTable(games) {
+        const sec = document.getElementById('gamesListSection');
+        const tbody = document.getElementById('gamesTableBody');
+        if (!games.length) { sec.classList.add('hidden'); return; }
+        sec.classList.remove('hidden');
+        document.getElementById('gamesCountLabel').textContent = `(${games.length})`;
+        tbody.innerHTML = games.slice(0, 60).map((g, idx) => {
+            const dt = new Date((g.end_time || 0) * 1000).toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
+            const resStr = g.white.result === 'win' ? '1-0' : (g.black.result === 'win' ? '0-1' : '½-½');
+            return `
+            <tr data-gidx="${idx}" class="hover:bg-[#1a1a17] cursor-pointer transition">
+                <td class="py-2 pr-3 font-mono text-[#787670]">${dt}</td>
+                <td class="py-2 px-3 text-[#9e9c96]">${g.time_class || '-'}</td>
+                <td class="py-2 px-3 text-[#eceae4]">${g.white.username} <span class="text-[#686660] font-mono">${g.white.rating}</span></td>
+                <td class="py-2 px-3 text-[#b8b6b0]">${g.black.username} <span class="text-[#686660] font-mono">${g.black.rating}</span></td>
+                <td class="py-2 px-3 text-center font-mono text-[#d6d4ce]">${resStr}</td>
+                <td class="py-2 pl-3 text-right text-lichess-accent font-medium">分析</td>
+            </tr>`;
+        }).join('');
+        tbody.querySelectorAll('tr').forEach(tr => {
+            tr.addEventListener('click', () => {
+                const g = state.currentGames[parseInt(tr.dataset.gidx)];
+                if (g && g.pgn) {
+                    loadPgnGame(g.pgn, true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            });
+        });
+    }
+
+    function stopAutoPlay() {
+        if (state.autoPlayTimer) {
+            clearInterval(state.autoPlayTimer);
+            state.autoPlayTimer = null;
+            document.getElementById('btnAutoPlay').textContent = '播放';
+        }
+    }
+
+    // =========================================================================
+    // 9. 事件綁定與初始化
+    // =========================================================================
+    window.onload = function () {
+        initApexWorker();
+        state.fens = [state.chess.fen()];
+        refreshAllPortraits();
+        renderBoard();
+
+        // 點擊羅杰頭像或對局對手立繪，可選取本機原圖替換
+        document.getElementById('rogerPortraitBox').addEventListener('click', () => openPortraitPicker('roger'));
+        document.getElementById('playOpponentPortrait').addEventListener('click', () => {
+            if (state.playMode.active && state.playMode.mode === 'ai') openPortraitPicker(state.playMode.aiLevel);
+        });
+        document.getElementById('portraitFileInput').addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file || !pendingPortraitKey) return;
+            if (customPortraits[pendingPortraitKey]) URL.revokeObjectURL(customPortraits[pendingPortraitKey]);
+            customPortraits[pendingPortraitKey] = URL.createObjectURL(file);
+            refreshAllPortraits();
+            showToast('已套用自訂立繪照片');
+        });
+
+        // 偏好設定選單
+        const pop = document.getElementById('settingsPopover');
+        document.getElementById('btnSettingsPopover').addEventListener('click', (e) => {
+            e.stopPropagation();
+            pop.classList.toggle('hidden');
+        });
+        document.addEventListener('click', (e) => {
+            if (!pop.contains(e.target) && e.target.id !== 'btnSettingsPopover') pop.classList.add('hidden');
+        });
+        document.getElementById('boardThemeSelect').addEventListener('change', (e) => {
+            document.body.classList.remove('theme-wood', 'theme-slate');
+            if (e.target.value === 'wood') document.body.classList.add('theme-wood');
+            if (e.target.value === 'slate') document.body.classList.add('theme-slate');
+        });
+        document.getElementById('btnToggleArrow').addEventListener('click', (e) => {
+            state.showArrow = !state.showArrow;
+            e.target.textContent = state.showArrow ? '開' : '關';
+            drawBoardArrow(state.showArrow ? state.currentBestUci : '');
+        });
+        document.getElementById('btnToggleSound').addEventListener('click', (e) => {
+            state.soundEnabled = !state.soundEnabled;
+            e.target.textContent = state.soundEnabled ? '開' : '關';
+        });
+        document.getElementById('btnToggleEngine').addEventListener('click', async (e) => {
+            if (engineMode === 'apex') {
+                showToast('正在載入 Stockfish 10...');
+                const ok = await initStockfishWorker();
+                if (ok) {
+                    engineMode = 'stockfish';
+                    e.target.textContent = '切換 Apex v9';
+                    document.getElementById('engineModeLabel').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Stockfish 10`;
+                    showToast('已切換至 Stockfish 10');
+                    runLiveAnalysis();
+                } else showToast('Stockfish 載入失敗，維持 Apex v9');
+            } else {
+                engineMode = 'apex';
+                e.target.textContent = '切換 Stockfish';
+                document.getElementById('engineModeLabel').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-lichess-accent"></span>Apex v9 GM`;
+                showToast('已切換至 Apex v9 GM');
+                runLiveAnalysis();
+            }
+        });
+
+        // 右側分頁切換
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                const t = btn.dataset.tab;
+                document.getElementById('tabPanelReview').classList.toggle('hidden', t !== 'review');
+                document.getElementById('tabPanelMoves').classList.toggle('hidden', t !== 'moves');
+                document.getElementById('tabPanelGM').classList.toggle('hidden', t !== 'gm');
+            });
+        });
+
+        // 棋盤控制按鈕
+        document.getElementById('btnFirst').addEventListener('click', () => { stopAutoPlay(); goToPly(0); });
+        document.getElementById('btnPrev').addEventListener('click', () => { stopAutoPlay(); goToPly(state.currentPly - 1); });
+        document.getElementById('btnNext').addEventListener('click', () => { stopAutoPlay(); goToPly(state.currentPly + 1); });
+        document.getElementById('btnLast').addEventListener('click', () => { stopAutoPlay(); goToPly(state.history.length); });
+        document.getElementById('btnFlip').addEventListener('click', () => { state.flipped = !state.flipped; renderBoard(); drawBoardArrow(state.currentBestUci); updateClockDisplays(); });
+        document.getElementById('btnAutoPlay').addEventListener('click', () => {
+            if (state.autoPlayTimer) { stopAutoPlay(); return; }
+            if (state.currentPly >= state.history.length) goToPly(0);
+            document.getElementById('btnAutoPlay').textContent = '暫停';
+            state.autoPlayTimer = setInterval(() => {
+                if (state.currentPly >= state.history.length) { stopAutoPlay(); return; }
+                goToPly(state.currentPly + 1);
+            }, 850);
+        });
+        document.getElementById('btnNextMistake').addEventListener('click', () => {
+            for (let i = state.currentPly + 1; i < state.moveClasses.length; i++) {
+                if (state.moveClasses[i] === 'mistake' || state.moveClasses[i] === 'blunder') { goToPly(i); return; }
+            }
+            showToast('後方沒有更多誤著或大漏');
+        });
+        document.getElementById('btnReanalyze').addEventListener('click', () => runLiveAnalysis());
+        document.getElementById('btnCancelAnalysis').addEventListener('click', () => { state.cancelAnalysisFlag = true; });
+
+        // 局勢圖點擊跳步
+        document.getElementById('evalChartCanvas').addEventListener('click', (e) => {
+            if (state.evals.length < 2) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            goToPly(Math.round(ratio * (state.evals.length - 1)));
+        });
+
+        // 鍵盤快捷鍵
+        document.addEventListener('keydown', (e) => {
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+            if (e.key === 'ArrowLeft') goToPly(state.currentPly - 1);
+            else if (e.key === 'ArrowRight') goToPly(state.currentPly + 1);
+            else if (e.key === 'Home') goToPly(0);
+            else if (e.key === 'End') goToPly(state.history.length);
+            else if (e.key === 'f' || e.key === 'F') { state.flipped = !state.flipped; renderBoard(); drawBoardArrow(state.currentBestUci); }
+        });
+
+        // PGN Modal
+        const pgnModal = document.getElementById('pgnModal');
+        const closePgn = () => { pgnModal.classList.add('hidden'); pgnModal.classList.remove('flex'); };
+        document.getElementById('btnOpenPgnModal').addEventListener('click', () => { pgnModal.classList.remove('hidden'); pgnModal.classList.add('flex'); });
+        document.getElementById('btnClosePgnModal').addEventListener('click', closePgn);
+        document.getElementById('btnCancelPgn').addEventListener('click', closePgn);
+        document.getElementById('btnLoadSampleGame').addEventListener('click', () => {
+            document.getElementById('pgnTextarea').value = SAMPLE_IMMORTAL_PGN;
+            closePgn();
+            loadPgnGame(SAMPLE_IMMORTAL_PGN, true);
+        });
+        document.getElementById('btnImportPgn').addEventListener('click', () => {
+            const txt = document.getElementById('pgnTextarea').value.trim();
+            if (!txt) { showToast('請貼上 PGN 內容'); return; }
+            closePgn();
+            loadPgnGame(txt, true);
+        });
+
+        // 對局 Modal
+        const playModal = document.getElementById('playSetupModal');
+        const closePlay = () => { playModal.classList.add('hidden'); playModal.classList.remove('flex'); };
+        document.getElementById('btnOpenPlayModal').addEventListener('click', () => {
+            renderPlayAiCards();
+            playModal.classList.remove('hidden'); playModal.classList.add('flex');
+        });
+        document.getElementById('btnClosePlayModal').addEventListener('click', closePlay);
+        document.getElementById('btnCancelPlayModal').addEventListener('click', closePlay);
+        document.querySelectorAll('.play-mode-opt').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectedPlayModeOpt = btn.dataset.playMode;
+                document.querySelectorAll('.play-mode-opt').forEach(b => {
+                    const active = b.dataset.playMode === selectedPlayModeOpt;
+                    b.className = `play-mode-opt py-2 px-3 rounded-lg border text-xs font-medium transition ${active ? 'bg-[#232329] border-zinc-400 text-white' : 'bg-[#0d0d0f] border-[#27272c] text-zinc-400 hover:text-zinc-100'}`;
+                });
+                document.getElementById('playAiOptions').classList.toggle('hidden', selectedPlayModeOpt !== 'ai');
+            });
+        });
+        document.querySelectorAll('.play-side-opt').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectedPlaySideOpt = btn.dataset.playSide;
+                document.querySelectorAll('.play-side-opt').forEach(b => {
+                    const active = b.dataset.playSide === selectedPlaySideOpt;
+                    b.className = `play-side-opt py-2 rounded-lg border text-xs font-medium transition ${active ? 'bg-zinc-100 text-[#0d0d0f] border-zinc-100' : 'bg-[#0d0d0f] border-[#27272c] text-zinc-400 hover:text-zinc-100'}`;
+                });
+            });
+        });
+        document.getElementById('btnStartPlayGame').addEventListener('click', startPlayGame);
+
+        // 對局模式控制列
+        document.getElementById('btnPlayHint').addEventListener('click', async () => {
+            if (!state.playMode.active || state.playMode.gameOver) return;
+            const res = await analyzePosition(state.chess.fen(), { maxDepth: 5, maxMs: 300, forceApex: true });
+            if (res.bestUci) {
+                state.currentBestUci = res.bestUci;
+                drawBoardArrow(res.bestUci);
+                showToast(`提示：${uciPvToSan(state.chess.fen(), [res.bestUci])}`);
+            }
+        });
+        document.getElementById('btnPlayUndo').addEventListener('click', () => {
+            const pm = state.playMode;
+            if (!pm.active || pm.aiThinking || !state.history.length) return;
+            const steps = pm.mode === 'ai' ? Math.min(2, state.history.length) : 1;
+            for (let i = 0; i < steps; i++) { state.chess.undo(); state.history.pop(); state.fens.pop(); }
+            pm.gameOver = false; pm.selectedSquare = null; pm.legalTargets = [];
+            state.currentPly = state.history.length;
+            renderBoard(); renderMoveList(); updatePlayModeUI();
+        });
+        document.getElementById('btnPlayResign').addEventListener('click', () => {
+            const pm = state.playMode;
+            if (!pm.active || pm.gameOver) return;
+            pm.gameOver = true; stopPlayClock();
+            state.gameResult = pm.playerColor === 'w' ? '0-1' : '1-0';
+            if (pm.mode === 'ai') updatePlayOpponentCard(AI_LEVELS[pm.aiLevel].winLine);
+            updatePlayModeUI('已認輸');
+            showToast('已認輸，可點擊「結束覆盤」查看分析');
+        });
+        document.getElementById('btnPlayRestart').addEventListener('click', startPlayGame);
+        document.getElementById('btnPlayEndAnalyze').addEventListener('click', finishPlayAndAnalyze);
+
+        // Chess.com 帳號查詢
+        document.getElementById('btnFetchArchives').addEventListener('click', () => fetchChessComArchives(document.getElementById('chessComUser').value));
+        document.getElementById('btnFetchArchivesMobile').addEventListener('click', () => fetchChessComArchives(document.getElementById('chessComUserMobile').value));
+        document.getElementById('archiveSelect').addEventListener('change', (e) => { if (e.target.value) loadChessComMonth(e.target.value); });
+    };
+    </script>
+</body>
+</html>
