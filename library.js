@@ -77,10 +77,10 @@
   async function refresh() {
     const q = search.value.toLowerCase(), k = sort.value;
     const games = (await run('readonly', s => s.getAll()))
-      .filter(g => `${title(g)} ${opening(g)} ${g.white} ${g.black} ${g.date} ${g.result}`.toLowerCase().includes(q))
+      .filter(g => `${title(g)} ${opening(g)} ${apexZh(opening(g))} ${g.white} ${g.black} ${g.date} ${g.result}`.toLowerCase().includes(q))
       .sort((a, b) => k === 'white' ? a.white.localeCompare(b.white) : k === 'date' ? b.date.localeCompare(a.date) : b.saved - a.saved);
     list.replaceChildren(...games.slice(0, 50).map(g => $('div', { className: 'row' },
-      $('span', { textContent: `${title(g)}　${opening(g)}　${g.result}　${g.date}　儲存於 ${new Date(g.saved).toLocaleDateString('zh-TW')}` }),
+      $('span', { textContent: `${title(g)}　${apexZh(opening(g))}　${g.result}　${g.date}　儲存於 ${new Date(g.saved).toLocaleDateString('zh-TW')}` }),
       btn('改名', async () => {
         const name = prompt('棋局名稱', title(g));
         if (name?.trim()) { await run('readwrite', s => s.put({ ...g, name: name.trim() })); await refresh(); }

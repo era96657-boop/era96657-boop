@@ -36,3 +36,17 @@ main>section>div[class*="lg:col-span-7"]>*{width:100%;max-width:var(--board,100%
 #miniBoard{display:grid;grid-template-columns:repeat(8,1fr);max-width:240px}
 #miniBoard i{aspect-ratio:1;display:grid;place-items:center;font-style:normal;font-size:20px;background:#e5e3d9}
 #miniBoard i.d{background:#758c63}#miniBoard i.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}#miniBoard i.b{color:#000}
+
+/* 介面美化 */
+[class*="bg-[#171715]"],[class*="bg-[#1b1b18]"],[class*="bg-[#1f1f1c]"]{background-color:#1F2937!important}
+[class*="bg-[#111110]"]{background-color:#111827!important}
+[class*="bg-[#22221f]"],[class*="bg-[#242421]"],[class*="bg-[#2a2a26]"]{background-color:#374151!important}
+[class*="border-[#22221f]"],[class*="border-[#262623]"],[class*="border-[#2a2a27]"],[class*="border-[#343430]"]{border-color:#374151!important}
+.btn-ghost,.btn-minimal{background:#1F2937!important;border:1px solid #374151!important;border-radius:9px!important;transition:.15s}
+.btn-ghost:hover,.btn-minimal:hover{border-color:#F5C76B!important;color:#F5C76B}
+.ui-card{border-radius:12px;box-shadow:0 8px 24px #0004}
+.tab-btn.active{color:#F5C76B!important;border-bottom:2px solid #F5C76B!important}
+.board-shell{border-radius:10px!important;box-shadow:0 12px 32px #0007}
+#openingBar{background:#1F2937;border:1px solid #374151;border-radius:10px;padding:8px 10px}
+@media(max-width:420px){#engineModeLabel,#engineModeLabel~span{display:none!important}}
+.btn-primary{box-shadow:none!important}#btnReanalyze{white-space:nowrap}
