@@ -20,7 +20,7 @@ class SfEngine {
   }
   destroy() { this.worker?.terminate(); this.worker = null; this.ready = null; this.job?.end({ failed: true }); }
   cancel() { this.gen++; if (this.job) this.worker?.postMessage('stop'); }
-  analyze(fen, { depth = 14, movetime = 600, multipv = 1, live = false } = {}) {
+  analyze(fen, { depth = 14, movetime = 600, multipv = 1, live = false, elo = 0 } = {}) {
     const gen = this.gen, seq = live ? ++this.liveSeq : 0;
     if (live && this.job?.live) this.worker?.postMessage('stop');
     const stale = () => gen !== this.gen || (live && seq !== this.liveSeq);
@@ -45,6 +45,10 @@ class SfEngine {
           nps = Number((l.match(/ nps (\d+)/) || [0, nps])[1]);
           lines[idx] = { depth: +m[1], cp: sign * (m[2] === 'cp' ? n : (n > 0 ? 29000 - n : -29000 - n)), pv: m[4].split(' ') };
         } };
+        if (elo) {
+          this.worker.postMessage('setoption name UCI_LimitStrength value true');
+          this.worker.postMessage(`setoption name UCI_Elo value ${elo}`);
+        }
         this.worker.postMessage(`setoption name MultiPV value ${multipv}`);
         this.worker.postMessage(`position fen ${fen}`);
         this.worker.postMessage(`go depth ${depth} movetime ${movetime}`);
