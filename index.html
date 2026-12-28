@@ -1941,6 +1941,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 #playOpponentPortrait.thinking img{animation:ponder 1.2s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){#playOpponentPortrait img,#rogerPortraitBox img{animation:none!important}}
 </style>
+<link rel="stylesheet" href="v10.css">
 </head>
 <body class="min-h-screen flex flex-col font-sans antialiased">
 
@@ -3245,7 +3246,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
     }
 
     function updateCapturedPieces(fen) {
-        const startCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+        const start = (state.fens[0] || new Chess().fen()).split(' ')[0];
+        const count = ch => start.split(ch).length - 1;
         const curW = { p: 0, n: 0, b: 0, r: 0, q: 0 }, curB = { p: 0, n: 0, b: 0, r: 0, q: 0 };
         const boardPart = fen.split(' ')[0];
         for (const ch of boardPart) {
@@ -3261,8 +3263,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         for (const k of ['q', 'r', 'b', 'n', 'p']) {
             wMat += curW[k] * vals[k];
             bMat += curB[k] * vals[k];
-            wCapStr += symsW[k].repeat(Math.max(0, startCounts[k] - curB[k]));
-            bCapStr += symsW[k].repeat(Math.max(0, startCounts[k] - curW[k]));
+            wCapStr += symsW[k].repeat(Math.max(0, count(k) - curB[k]));
+            bCapStr += symsW[k].repeat(Math.max(0, count(k.toUpperCase()) - curW[k]));
         }
         const diff = wMat - bMat;
         const whiteText = `${wCapStr}${diff > 0 ? ` <span class="font-mono text-[#eceae4]">+${diff}</span>` : ''}`;
@@ -3605,9 +3607,11 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             return;
         }
         let html = '';
-        for (let i = 0; i < state.history.length; i += 2) {
-            const num = (i >> 1) + 1;
-            const wm = state.history[i], bm = state.history[i + 1];
+        const first = (state.fens[0] || '').split(' ');
+        const offset = first[1] === 'b' ? 1 : 0, startNum = Number(first[5]) || 1;
+        for (let i = -offset; i < state.history.length; i += 2) {
+            const num = startNum + ((i + offset) >> 1);
+            const wm = state.history[i] || { san: '…' }, bm = state.history[i + 1];
             const wc = state.moveClasses[i + 1], bc = state.moveClasses[i + 2];
             const wBadge = wc && MOVE_CLASS_META[wc] ? `<span class="${MOVE_CLASS_META[wc].textClass} ml-1">${MOVE_CLASS_META[wc].symbol}</span>` : '';
             const bBadge = bc && MOVE_CLASS_META[bc] ? `<span class="${MOVE_CLASS_META[bc].textClass} ml-1">${MOVE_CLASS_META[bc].symbol}</span>` : '';
@@ -3711,6 +3715,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         document.getElementById('analysisProgressBox').classList.add('hidden');
 
         const replay = new Chess();
+        if (headers.FEN) replay.load(headers.FEN);
         state.fens = [replay.fen()];
         for (const m of state.history) { replay.move(m); state.fens.push(replay.fen()); }
         state.evals = []; state.bestMoves = []; state.moveClasses = [];
@@ -3719,7 +3724,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         renderBoard();
         renderMoveList();
         showToast(`已載入對局 (${state.history.length} 步)`);
-        if (autoAnalyze) runFullGameAnalysis();
+        if (autoAnalyze) state.history.length ? runFullGameAnalysis() : runLiveAnalysis();
     }
 
     // =========================================================================
@@ -4492,5 +4497,9 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         document.getElementById('archiveSelect').addEventListener('change', (e) => { if (e.target.value) loadChessComMonth(e.target.value); });
     };
     </script>
+<script src="library.js"></script>
+<script src="v10.js"></script>
+<script src="extras.js"></script>
+<script src="notes.js"></script>
 </body>
 </html>

@@ -1,0 +1,38 @@
+/* Apex v10 配色與版面（覆蓋層，刪除引用即可還原） */
+body{background:#111827}
+body>header{background:#111827f2;border-color:#374151}
+.ui-card{background:#1F2937;border-color:#374151}
+.btn-primary{background:#F5C76B!important;color:#111827!important;border-color:#F5C76B!important}
+.btn-primary:hover{background:#ffd98a!important}
+button{min-height:30px}
+:focus-visible{outline:2px solid #F5C76B;outline-offset:2px}
+@media(min-width:1024px){main>section>div[class*="lg:col-span-5"]{background:#1F2937;border:1px solid #374151;border-radius:12px;padding:16px}}
+main>section>div[class*="lg:col-span-7"]>*{width:100%;max-width:var(--board,100%)}
+#boardSize{accent-color:#F5C76B}
+#mobileNav{display:none}
+@media(max-width:767px){
+  html,body{overflow-x:hidden}
+  main{padding:8px 8px calc(72px + env(safe-area-inset-bottom))!important}
+  main>section{gap:12px!important}
+  #boardSizeRow{display:none!important}
+  main>section>div[class*="lg:col-span-7"]>*{max-width:100%}
+  #mobileNav{display:flex;position:fixed;inset:auto 0 0;z-index:40;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#1F2937;border-top:1px solid #374151}
+  #mobileNav button{flex:1;min-height:44px;border-radius:8px;background:#111827;color:#f3f4f6}
+}
+#keyErrors h3{color:#F5C76B;font-weight:600;font-size:13px;margin-bottom:6px}
+#keyErrors p{font-size:12px;color:#9ca3af}
+#keyErrors button{display:block;width:100%;text-align:left;font-size:12px;background:#111827;border:1px solid #374151;border-radius:8px;padding:8px 10px;margin-bottom:6px}
+#keyErrors button:hover{border-color:#F5C76B}
+#keyErrors strong,#keyErrors span{display:block}
+#openingBar{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#F5C76B}
+#userMarks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;stroke:#22C55E;fill:#22C55E;opacity:.8}
+#openingDialog{width:min(640px,94vw);height:80vh;background:#1F2937;color:#f3f4f6;border:1px solid #374151;border-radius:12px;padding:12px}
+#openingDialog::backdrop{background:#000a}
+#openingDialog input,#openingDialog>button{background:#111827;border:1px solid #4b5563;border-radius:8px;padding:6px 10px;margin-right:6px;font-size:13px}
+#openingDialog .hit{display:block;width:100%;text-align:left;font-size:12px;padding:8px;border-bottom:1px solid #374151}
+#notesBox{margin-top:12px;font-size:12px}#notesBox h3{color:#F5C76B;font-weight:600}
+#notesBox textarea,#notesBox input,#notesBox button{background:#111827;border:1px solid #4b5563;border-radius:8px;padding:6px 8px;margin:4px 4px 0 0}
+#notesBox textarea,#notesBox input{width:100%}
+#miniBoard{display:grid;grid-template-columns:repeat(8,1fr);max-width:240px}
+#miniBoard i{aspect-ratio:1;display:grid;place-items:center;font-style:normal;font-size:20px;background:#e5e3d9}
+#miniBoard i.d{background:#758c63}#miniBoard i.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}#miniBoard i.b{color:#000}
