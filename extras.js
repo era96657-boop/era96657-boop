@@ -17,20 +17,20 @@
       const sans = state.history.slice(0, state.currentPly).map(m => m.san.replace(/[+#]/g, ''));
       while (sans.length && !(found = byMoves.get(sans.join(' ')))) sans.pop();
     }
-    label.textContent = found ? `${found[0]}　${found[1]}` : openings.length ? '尚未辨識出開局' : label.textContent;
+    label.textContent = found ? `${found[0]}　${apexZh(found[1])}` : openings.length ? '尚未辨識出開局' : label.textContent;
   }
 
   const dlg = el('dialog', { id: 'openingDialog' });
-  const search = el('input', { type: 'search', placeholder: '搜尋 ECO 或英文開局名稱' });
+  const search = el('input', { type: 'search', placeholder: '搜尋 ECO、中文或英文名稱' });
   const list = el('div');
   const close = el('button', { type: 'button', textContent: '關閉', onclick: () => dlg.close() });
   dlg.append(search, close, list);
   document.body.append(dlg);
   function filter() {
     const q = search.value.trim().toLowerCase();
-    const hits = openings.filter(o => `${o[0]} ${o[1]}`.toLowerCase().includes(q));
+    const hits = openings.filter(o => `${o[0]} ${o[1]} ${apexZh(o[1])}`.toLowerCase().includes(q));
     list.replaceChildren(el('p', { textContent: `共 ${hits.length} 筆，最多顯示 50 筆` }), ...hits.slice(0, 50).map(o => el('button', {
-      type: 'button', className: 'hit', textContent: `${o[0]}　${o[1]}　(${o[2]})`,
+      type: 'button', className: 'hit', textContent: `${o[0]}　${apexZh(o[1])}　(${o[2]})`,
       onclick: () => {
         const c = new Chess();
         o[2].split(' ').forEach(m => c.move(m, { sloppy: true }));
