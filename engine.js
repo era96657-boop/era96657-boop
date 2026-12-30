@@ -5,7 +5,7 @@ class SfEngine {
     if (this.ready) return this.ready;
     this.ready = new Promise(resolve => {
       const fail = () => { clearTimeout(timer); this.destroy(); resolve(false); };
-      const timer = setTimeout(fail, 15000);
+      const timer = setTimeout(fail, this.url.includes("lite") ? 15000 : 180000); // 完整版約 99 MB，需較久載入
       try { this.worker = new Worker(this.url); } catch { return fail(); }
       this.worker.onerror = fail;
       this.worker.onmessage = e => {
