@@ -39,7 +39,7 @@
   document.getElementById('pgnTextarea').after(input, load);
 })();
 
-// 關鍵錯誤列表：只使用本次引擎分析的資料
+// 關鍵錯誤列表：只使用本次引擎分析的資料，並標示實際分析引擎來源
 (() => {
   const panel = document.getElementById('tabPanelReview');
   const box = Object.assign(document.createElement('section'), { id: 'keyErrors' });
@@ -52,6 +52,12 @@
   function render() {
     box.replaceChildren();
     make('h3', '關鍵錯誤', box);
+    const rev = typeof window.apexGetReviewEngine === 'function' ? window.apexGetReviewEngine() : null;
+    const srcName = rev?.name || (typeof window.apexEngineName === 'function' ? window.apexEngineName() : '');
+    if (srcName) {
+      const meta = make('p', `本次 Game Review 引擎：${srcName}${rev?.depth ? ` • D${rev.depth}` : ''}`, box);
+      meta.className = 'review-engine-source';
+    }
     let found = 0;
     state.history.forEach((move, i) => {
       const label = labels[state.moveClasses[i + 1]];
@@ -87,6 +93,7 @@
   select.onchange = () => {
     level = select.value;
     try { localStorage.setItem('apexStrength', level); } catch {}
+    if (typeof window.apexSetEngineState === 'function') window.apexSetEngineState({});
     if (state.isAnalyzingGame) showToast('新設定會用在接下來的局面');
     else if (state.history.length) runFullGameAnalysis();
     else runLiveAnalysis();
@@ -96,20 +103,36 @@
   document.querySelector('main > section > div[class*="lg:col-span-7"]').append(row);
 })();
 
-// 整盤分析用的 Lite 引擎池：手機最多 2 個，電腦最多 4 個
-window.apexPool = (fens, analyze) => {
+// 整盤分析引擎池：嚴格依據「目前實際執行中的版本」建立，不因未重整的 localStorage 偷載 Full
+window.apexPool = (fens, analyze, opts = {}) => {
+  const variant = opts.variant || (apexFullEngine() ? 'full' : 'lite');
+  const isFull = variant === 'full';
   const cores = navigator.hardwareConcurrency || 2;
-  const size = apexFullEngine() ? 1 : Math.min(matchMedia('(pointer: coarse)').matches ? 2 : 4, Math.max(1, cores - 1), fens.length);
-  const engines = Array.from({ length: size }, () => new SfEngine(apexEngineUrl()));
+  const size = isFull ? 1 : Math.min(matchMedia('(pointer: coarse)').matches ? 2 : 4, Math.max(1, cores - 1), fens.length);
+  const shared = isFull && opts.sharedEngine ? opts.sharedEngine : null;
+  const engines = shared
+    ? [shared]
+    : Array.from({ length: size }, () => new SfEngine(apexEngineUrl(variant), { variant }));
+
   const done = [], results = fens.map((_, i) => new Promise(resolve => { done[i] = resolve; }));
   let next = fens.length - 1, closed = false;
   engines.forEach(async engine => {
     while (!closed && next >= 0) {
       const i = next--;
-      try { done[i](await analyze(fens[i], engine)); } catch { done[i]({ failed: true }); }
+      try { done[i](await analyze(fens[i], engine)); }
+      catch (err) { done[i]({ failed: true, error: err?.message || 'Worker 執行失敗', engineVariant: variant, engineName: apexEngineName(variant) }); }
     }
   });
-  return { size, results, close: () => { closed = true; engines.forEach(e => e.destroy()); } };
+  return {
+    size,
+    variant,
+    results,
+    close: () => {
+      closed = true;
+      if (shared) shared.cancel();
+      else engines.forEach(e => e.destroy());
+    }
+  };
 };
 
 // 手機控制列改用一致的線條圖示

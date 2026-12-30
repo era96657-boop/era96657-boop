@@ -1956,8 +1956,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                 <span class="text-sm font-semibold tracking-tight text-[#f4f3ef]">Chess</span>
                 <span class="text-[#353530] select-none">/</span>
                 <div id="engineModeLabel" class="flex items-center gap-1.5 text-[11px] text-[#8c8a84] font-mono truncate">
-                    <span id="engineStatusDot" class="w-1.5 h-1.5 rounded-full bg-lichess-accent"></span>
-                    Apex v10
+                    <span id="engineStatusDot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    初始化中...
                 </div>
             </div>
 
@@ -2007,7 +2007,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                     </div>
                     <div class="pt-2 border-t border-[#242421] flex items-center justify-between text-xs">
                         <span class="text-[#8c8a84]">分析核心</span>
-                        <button id="btnToggleEngine" class="btn-minimal px-2.5 py-1 rounded text-[11px] font-medium">切換 Stockfish</button>
+                        <button id="btnToggleEngine" class="btn-minimal px-2.5 py-1 rounded text-[11px] font-medium">切換分析核心</button>
                     </div>
                 </div>
             </div>
@@ -2181,7 +2181,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                                     <span>建議</span>
                                     <span id="bestMoveLabel" class="font-mono font-semibold text-[#f4f3ef]">-</span>
                                 </div>
-                                <div id="engineDepthLabel" class="text-[11px] font-mono text-[#686660] truncate">Apex v10 就緒</div>
+                                <div id="engineDepthLabel" class="text-[11px] font-mono text-[#686660] truncate">正在初始化分析引擎...</div>
                             </div>
                         </div>
                         <button id="btnReanalyze" class="btn-ghost px-2.5 py-1 rounded text-xs">重新分析</button>
@@ -2209,7 +2209,10 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                     <div class="min-w-0 flex-1 space-y-1">
                         <div class="flex items-center justify-between gap-2">
                             <span id="playOpponentName" class="text-xs font-semibold text-[#f4f3ef] truncate">對手</span>
-                            <span id="playOpponentElo" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#22221f] text-[#9e9c96] shrink-0">~1750</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <span id="playAiEngineBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1f1f1c] border border-[#2c2c28] text-[#9e9c96]">AI 引擎：Stockfish 19 Lite</span>
+                                <span id="playOpponentElo" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#22221f] text-[#9e9c96]">~1750</span>
+                            </div>
                         </div>
                         <p id="playOpponentLine" class="text-xs text-[#b8b6b0] leading-relaxed">準備開戰。</p>
                     </div>
@@ -2227,7 +2230,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                     <button data-tab="gm" class="tab-btn pb-2.5 text-xs font-medium">
                         大師庫
                     </button>
-                    <span id="reviewEngineTag" class="ml-auto pb-2.5 text-[11px] font-mono text-[#5e5c56]">Apex v10 • D6</span>
+                    <span id="reviewEngineTag" class="ml-auto pb-2.5 text-[11px] font-mono text-[#5e5c56]">分析引擎待命</span>
                 </div>
 
                 <!-- 分頁 1：對局回顧 -->
@@ -2384,6 +2387,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                     <label class="text-xs text-zinc-400">選擇電腦對手 <span class="text-[10px] text-zinc-500">(點擊立繪可自訂照片)</span></label>
                     <input type="hidden" id="playAiLevel" value="advanced">
                     <div id="playAiCardGrid" class="grid grid-cols-2 gap-2"></div>
+                    <p id="playAiEngineNotice" class="text-[11px] text-zinc-400 font-mono">AI 對弈使用獨立引擎：Stockfish 19 Lite（切換分析引擎不會改變 AI 對弈引擎）</p>
                 </div>
             </div>
 
@@ -3017,60 +3021,280 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
     // =========================================================================
 
     // =========================================================================
-    // 3. 雙引擎管理 (Stockfish 19 Lite 預設 + Apex v10 備用)
+    // 3. 統一引擎管理（Stockfish 19 Lite / Full + Apex Engine 備援）
+    //    規則：必須在 Worker 完成 UCI handshake 並回報 readyok 後，才將狀態更新為執行中
     // =========================================================================
-    let engineMode = 'stockfish';
+    let engineMode = 'stockfish'; // 'stockfish' | 'apex'
     let apexWorker = null, sfWorker = null;
+    let sfEngine = null;
+    let engineOpSeq = 0;
+    let liveAnalysisSeq = 0;
     let reqCounter = 0;
     const pendingApex = new Map();
-    let sfResolver = null, sfBestInfo = { cp: 0, pv: [], depth: 0 };
     const gmCache = new Map();
+
+    function formatNodesShort(n) {
+        if (!n || n <= 0) return '0';
+        if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+        if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+        return String(n);
+    }
+
+    function formatNpsShort(nps) {
+        if (!nps || nps <= 0) return '0 NPS';
+        if (nps >= 1e6) return `${(nps / 1e6).toFixed(2)}M NPS`;
+        if (nps >= 1e3) return `${Math.round(nps / 1e3)}k NPS`;
+        return `${nps} NPS`;
+    }
+
+    function formatCpDisplay(cp, mate = null) {
+        if (mate) return `${mate > 0 ? '+' : '-'}M${Math.abs(mate)}`;
+        if (Math.abs(cp) > 25000) {
+            const dist = Math.max(1, 29000 - Math.abs(cp));
+            return `${cp > 0 ? '+' : '-'}M${dist}`;
+        }
+        return `${cp >= 0 ? '+' : ''}${(cp / 100).toFixed(2)}`;
+    }
+
+    function getTargetDepthFor(variant) {
+        if (variant === 'apex') return 6;
+        return typeof window.apexStrength === 'function' ? window.apexStrength().depth : 20;
+    }
+
+    function createSfEngine(variant) {
+        const clean = variant === 'full' ? 'full' : 'lite';
+        return new SfEngine(apexEngineUrl(clean), {
+            variant: clean,
+            onStatus: ({ name, phase, detail }) => {
+                if (phase === 'loading' || phase === 'uciok') {
+                    apexSetEngineState({ status: 'initializing', statusText: detail || `正在初始化 ${name}...` });
+                }
+            }
+        });
+    }
 
     function initApexWorker() {
         try {
+            if (apexWorker) return true;
             const blob = new Blob([`(${apexWorkerMain})()`], { type: 'application/javascript' });
             apexWorker = new Worker(URL.createObjectURL(blob));
+            apexWorker.onerror = () => {
+                showToast(`${apexEngineName('apex')} Worker 發生錯誤`);
+                stopApex();
+            };
             apexWorker.onmessage = (e) => {
                 const msg = e.data;
                 const entry = pendingApex.get(msg.id);
                 if (!entry) return;
-                if (entry.onProgress) entry.onProgress(msg);
+                const enriched = {
+                    ...msg,
+                    engineVariant: 'apex',
+                    engineName: apexEngineName('apex')
+                };
+                if (entry.onProgress) entry.onProgress(enriched);
                 if (msg.done) {
                     pendingApex.delete(msg.id);
-                    entry.resolve(msg);
+                    entry.resolve(enriched);
                 }
             };
+            return true;
         } catch (err) {
-            showToast('引擎初始化失敗');
+            showToast(`${apexEngineName('apex')} 初始化失敗：${err?.message || err}`);
+            return false;
         }
     }
 
-    const sfEngine = new SfEngine(apexEngineUrl());
-    async function initStockfishWorker() {
-        const ok = await sfEngine.init();
-        sfWorker = ok ? sfEngine.worker : null;
-        return ok;
+    async function initStockfishVariant(variant, opSeq) {
+        const clean = variant === 'full' ? 'full' : 'lite';
+        const candidate = createSfEngine(clean);
+        const ok = await candidate.init();
+        if (opSeq !== engineOpSeq) {
+            candidate.destroy();
+            return { ok: false, stale: true, error: '已由較新的切換操作取代' };
+        }
+        if (!ok) {
+            const err = candidate.lastError || `${apexEngineName(clean)} 初始化失敗`;
+            candidate.destroy();
+            return { ok: false, stale: false, error: err };
+        }
+        const prev = sfEngine;
+        sfEngine = candidate;
+        sfWorker = candidate.worker;
+        if (prev && prev !== candidate) prev.destroy();
+        return { ok: true, stale: false, variant: clean };
     }
 
-    // 同步畫面上的引擎名稱
-    function setEngineUI() {
-        const sf = engineMode === 'stockfish';
-        const name = sf ? 'Stockfish 19 Lite' : 'Apex v10';
-        document.getElementById('btnToggleEngine').textContent = sf ? '切換 Apex v10' : '切換 Stockfish';
-        document.getElementById('engineModeLabel').innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${sf ? 'bg-amber-400' : 'bg-lichess-accent'}"></span>${name}`;
-        document.getElementById('engineDepthLabel').textContent = `${name} 就緒`;
-        document.getElementById('reviewEngineTag').textContent = `${name} • D${sf ? 9 : 6}`;
+    // 同步全部受引擎狀態影響的頂部、按鈕、狀態列、Game Review 標籤、AI 標籤
+    function setEngineUI(snap = apexGetEngineState()) {
+        const modeEl = document.getElementById('engineModeLabel');
+        const toggleBtn = document.getElementById('btnToggleEngine');
+        const depthEl = document.getElementById('engineDepthLabel');
+        const reviewTagEl = document.getElementById('reviewEngineTag');
+        const aiBadgeEl = document.getElementById('playAiEngineBadge');
+        const aiNoticeEl = document.getElementById('playAiEngineNotice');
+
+        const active = snap.active;
+        const activeName = active ? apexEngineName(active) : `初始化中 (${apexEngineName(snap.startupTarget)})`;
+        const isSf = active === 'lite' || active === 'full';
+        const dotClass = !active
+            ? 'bg-amber-400 animate-pulse'
+            : (isSf ? 'bg-amber-400' : 'bg-lichess-accent');
+
+        if (modeEl) {
+            const suffix = snap.pendingRestart ? `（重啟後切換 ${snap.selectedName}）` : '';
+            modeEl.innerHTML = `<span id="engineStatusDot" class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>${activeName}${suffix}`;
+        }
+
+        if (toggleBtn) {
+            const sfTarget = snap.activeStockfish || snap.selected;
+            toggleBtn.textContent = active === 'apex'
+                ? `切換 ${apexEngineName(sfTarget)}`
+                : `切換 ${apexEngineName('apex')}`;
+        }
+
+        if (depthEl && !state.isAnalyzingGame) {
+            if (!active) {
+                depthEl.textContent = snap.statusText || `正在初始化 ${apexEngineName(snap.startupTarget)}...`;
+            } else if (!state.currentBestUci) {
+                depthEl.textContent = `${activeName} 就緒`;
+            }
+        }
+
+        if (reviewTagEl && !state.isAnalyzingGame) {
+            if (snap.reviewEngine) {
+                const d = snap.reviewDepth ? ` • D${snap.reviewDepth}` : '';
+                reviewTagEl.textContent = `${snap.reviewEngineName}${d}`;
+            } else if (active) {
+                reviewTagEl.textContent = `${activeName} • D${getTargetDepthFor(active)}`;
+            } else {
+                reviewTagEl.textContent = `${apexEngineName(snap.startupTarget)} 初始化中`;
+            }
+        }
+
+        if (aiBadgeEl) {
+            aiBadgeEl.textContent = `AI 引擎：${snap.aiEngineName}`;
+        }
+        if (aiNoticeEl) {
+            aiNoticeEl.textContent = `AI 對弈使用獨立引擎：${snap.aiEngineName}（切換分析引擎不會改變 AI 對弈引擎）`;
+        }
     }
 
-    // 啟動時載入 Stockfish；失敗（例如直接點開檔案）就退回 Apex
+    apexOnEngineChange(setEngineUI);
+
+    // 啟動時依 localStorage 載入 Stockfish（先嘗試目標版本 -> 若 Full 失敗先退回 Lite -> 皆失敗退回 Apex Engine）
     async function initDefaultEngine() {
-        setEngineUI();
-        if (await initStockfishWorker() || engineMode !== 'stockfish') return;
+        const opSeq = ++engineOpSeq;
+        const target = apexGetSelectedEngine();
+        engineMode = 'stockfish';
+        apexSetEngineState({
+            startupTarget: target,
+            active: null,
+            activeStockfish: null,
+            status: 'initializing',
+            lastError: '',
+            statusText: `正在初始化 ${apexEngineName(target)}（等待 UCI readyok）...`
+        });
+
+        const first = await initStockfishVariant(target, opSeq);
+        if (first.stale) return;
+
+        if (first.ok) {
+            apexSetEngineState({
+                active: first.variant,
+                activeStockfish: first.variant,
+                status: 'ready',
+                lastError: '',
+                statusText: `${apexEngineName(first.variant)} 已就緒`
+            });
+            runLiveAnalysis();
+            return;
+        }
+
+        // 若選擇完整版但初始化失敗，先自動退回 Stockfish 19 Lite
+        if (target === 'full') {
+            const fullErr = first.error;
+            apexSetEngineState({
+                status: 'initializing',
+                statusText: `${apexEngineName('full')} 啟動失敗，正在嘗試退回 ${apexEngineName('lite')}...`
+            });
+            showToast(`${apexEngineName('full')} 載入失敗（${fullErr}），正在退回 ${apexEngineName('lite')}...`);
+
+            const fb = await initStockfishVariant('lite', opSeq);
+            if (fb.stale) return;
+            if (fb.ok) {
+                engineMode = 'stockfish';
+                apexSetEngineState({
+                    active: 'lite',
+                    activeStockfish: 'lite',
+                    status: 'fallback',
+                    lastError: `${apexEngineName('full')} 載入失敗（${fullErr}），已退回 ${apexEngineName('lite')}`,
+                    statusText: `${apexEngineName('lite')}（備援執行中）`
+                });
+                showToast(`已退回使用 ${apexEngineName('lite')}`);
+                runLiveAnalysis();
+                return;
+            }
+        }
+
+        // Stockfish 皆無法啟動時，退回 Apex Engine
         engineMode = 'apex';
-        setEngineUI();
-        showToast('Stockfish 載入失敗，改用 Apex v10');
+        initApexWorker();
+        apexSetEngineState({
+            active: 'apex',
+            activeStockfish: null,
+            status: 'fallback',
+            lastError: `${apexEngineName(target)} 載入失敗（${first.error}），已退回 ${apexEngineName('apex')}`,
+            statusText: `${apexEngineName('apex')}（備援執行中）`
+        });
+        showToast(`${apexEngineName(target)} 載入失敗，改用 ${apexEngineName('apex')}`);
         runLiveAnalysis();
     }
+
+    // 錯誤恢復：在保留目前可用備援引擎的前提下重試載入已選的 Stockfish 版本（例如 Full）
+    async function retrySelectedStockfish() {
+        const opSeq = ++engineOpSeq;
+        const target = apexGetSelectedEngine();
+        const prevActive = apexGetActiveEngine();
+        const prevSf = apexGetEngineState().activeStockfish;
+
+        apexSetEngineState({
+            status: 'initializing',
+            lastError: '',
+            statusText: `正在重試載入 ${apexEngineName(target)}（等待 UCI readyok）...`
+        });
+        showToast(`正在重試載入 ${apexEngineName(target)}...`);
+
+        const attempt = await initStockfishVariant(target, opSeq);
+        if (attempt.stale) return false;
+
+        if (attempt.ok) {
+            engineMode = 'stockfish';
+            apexSetEngineState({
+                startupTarget: attempt.variant,
+                active: attempt.variant,
+                activeStockfish: attempt.variant,
+                status: 'ready',
+                lastError: '',
+                statusText: `${apexEngineName(attempt.variant)} 已就緒`
+            });
+            showToast(`${apexEngineName(attempt.variant)} 已成功啟動`);
+            runLiveAnalysis();
+            return true;
+        }
+
+        // 重試失敗時不破壞原本可用的引擎
+        apexSetEngineState({
+            active: prevActive,
+            activeStockfish: prevSf,
+            status: prevActive ? 'fallback' : 'error',
+            lastError: `重試 ${apexEngineName(target)} 失敗（${attempt.error}），維持 ${prevActive ? apexEngineName(prevActive) : '未就緒'}`,
+            statusText: prevActive ? `${apexEngineName(prevActive)}（備援執行中）` : '引擎尚未就緒'
+        });
+        showToast(`重試 ${apexEngineName(target)} 失敗：${attempt.error}`);
+        return false;
+    }
+
+    apexRegisterEngineActions({ retrySelectedStockfish });
 
     let analysisRun = 0;
     function analyzePosition(fen, opts = {}) {
@@ -3078,17 +3302,49 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
     }
 
     function runEngine(fen, opts = {}) {
-        const end = engineMode === 'stockfish' && !opts.forceApex ? new Chess(fen) : null;
+        const useSf = engineMode === 'stockfish' && !opts.forceApex;
+        const activeVar = useSf
+            ? ((opts.engine && opts.engine.variant) || (sfEngine && sfEngine.variant) || apexGetActiveEngine() || 'lite')
+            : 'apex';
+        const end = useSf ? new Chess(fen) : null;
         if (end && end.game_over()) {
             const cp = end.in_checkmate() ? (end.turn() === 'w' ? -29000 : 29000) : 0;
-            return Promise.resolve({ bestUci: '', cp, pv: [], depth: 0, nps: 0 });
+            return Promise.resolve({
+                bestUci: '',
+                cp,
+                pv: [],
+                depth: 0,
+                nodes: 0,
+                nps: 0,
+                gameOver: true,
+                engineVariant: activeVar,
+                engineName: apexEngineName(activeVar)
+            });
         }
         const { maxDepth = 6, maxMs = 550, randomness = 0, gmMoves = [], onProgress = null, forceApex = false } = opts;
-        if (engineMode === 'stockfish' && !forceApex) {
-            return (opts.engine || sfEngine).analyze(fen, { depth: opts.sfDepth || 16, movetime: maxMs, multipv: opts.multipv || 1, live: !!opts.live });
+        if (useSf) {
+            const targetEngine = opts.engine || sfEngine;
+            if (!targetEngine) {
+                return Promise.resolve({
+                    failed: true,
+                    error: 'Stockfish 尚未初始化完成',
+                    engineVariant: activeVar,
+                    engineName: apexEngineName(activeVar)
+                });
+            }
+            return targetEngine.analyze(fen, {
+                depth: opts.sfDepth || 16,
+                movetime: maxMs,
+                multipv: opts.multipv || 1,
+                live: !!opts.live,
+                onProgress
+            });
         }
         return new Promise((resolve) => {
-            if (!apexWorker) initApexWorker();
+            if (!initApexWorker()) {
+                resolve({ failed: true, error: `${apexEngineName('apex')} Worker 初始化失敗`, engineVariant: 'apex', engineName: apexEngineName('apex') });
+                return;
+            }
             const id = ++reqCounter;
             pendingApex.set(id, { resolve, onProgress });
             const at = state.fens.indexOf(fen);
@@ -3099,19 +3355,24 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
     function stopApex() {
         apexWorker?.terminate(); apexWorker = null;
-        for (const entry of pendingApex.values()) entry.resolve({ cancelled: true });
+        for (const entry of pendingApex.values()) {
+            entry.resolve({ cancelled: true, engineVariant: 'apex', engineName: apexEngineName('apex') });
+        }
         pendingApex.clear();
     }
 
     function abortAnalysis(msg) {
         analysisRun++;
-        sfEngine.cancel(); stopApex();
+        sfEngine?.cancel();
+        stopApex();
         state.isAnalyzingGame = false;
         state.evals = []; state.bestMoves = []; state.moveClasses = [];
+        apexSetReviewEngine(null, null);
         const c = document.getElementById('evalChartCanvas');
         c.getContext('2d').clearRect(0, 0, c.width, c.height);
         document.getElementById('analysisProgressBox').classList.add('hidden');
         renderMoveList(); renderBoard();
+        setEngineUI();
         showToast(msg);
     }
 
@@ -3410,13 +3671,42 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
     // =========================================================================
     async function runLiveAnalysis() {
         if (state.playMode.active && !state.playMode.gameOver) return;
-        const fen = state.fens[state.currentPly] || state.chess.fen();
+        const active = apexGetActiveEngine();
         const depthEl = document.getElementById('engineDepthLabel');
         const bestEl = document.getElementById('bestMoveLabel');
         const pvEl = document.getElementById('pvLineLabel');
 
+        if (!active) {
+            depthEl.textContent = apexGetEngineState().statusText || '正在初始化分析引擎...';
+            return;
+        }
+
+        const seq = ++liveAnalysisSeq;
+        const fen = state.fens[state.currentPly] || state.chess.fen();
+        const activeName = apexEngineName(active);
+        depthEl.textContent = `${activeName} 分析中...`;
+
         const gmData = await fetchMastersData(fen);
+        if (seq !== liveAnalysisSeq || fen !== (state.fens[state.currentPly] || state.chess.fen())) return;
         const gmMoves = gmData?.moves ? gmData.moves.slice(0, 4).map(m => m.uci) : [];
+
+        const renderLiveStats = (p) => {
+            if (seq !== liveAnalysisSeq || fen !== (state.fens[state.currentPly] || state.chess.fen())) return;
+            const srcName = p.engineName || apexEngineName(p.engineVariant || active);
+            if (p.bestUci) {
+                updateEvalBarUI(p.cp);
+                drawBoardArrow(p.bestUci);
+                bestEl.textContent = uciPvToSan(fen, [p.bestUci]);
+                pvEl.style.whiteSpace = 'pre-line';
+                pvEl.textContent = p.lines && p.lines.length
+                    ? p.lines.map(l => `${formatCpDisplay(l.cp, l.mate)}  ${uciPvToSan(fen, l.pv)}`).join('\n')
+                    : uciPvToSan(fen, p.pv);
+            }
+            const parts = [`${srcName}`, `D${p.depth || 0}`];
+            if (p.nodes) parts.push(`${formatNodesShort(p.nodes)} nodes`);
+            if (p.nps) parts.push(formatNpsShort(p.nps));
+            depthEl.textContent = parts.join(' • ');
+        };
 
         const res = await analyzePosition(fen, {
             maxDepth: 7,
@@ -3425,65 +3715,96 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             multipv: 3,
             live: true,
             gmMoves,
-            onProgress: (p) => {
-                if (p.bestUci && fen === (state.fens[state.currentPly] || state.chess.fen())) {
-                    updateEvalBarUI(p.cp);
-                    drawBoardArrow(p.bestUci);
-                    bestEl.textContent = uciPvToSan(fen, [p.bestUci]);
-                    pvEl.textContent = uciPvToSan(fen, p.pv);
-                    depthEl.textContent = `Apex v10 • D${p.depth} • ${(p.nps / 1000).toFixed(0)}k NPS`;
-                }
-            }
+            onProgress: renderLiveStats
         });
-        if (fen !== (state.fens[state.currentPly] || state.chess.fen())) return;
-        if (res.failed) { depthEl.textContent = '引擎無回應，請按「重新分析」'; return; }
+
+        if (seq !== liveAnalysisSeq || fen !== (state.fens[state.currentPly] || state.chess.fen())) return;
+        if (res.cancelled) return;
+        const srcName = res.engineName || apexEngineName(res.engineVariant || active);
+        if (res.failed) {
+            depthEl.textContent = `${srcName} 無回應（${res.error || '請按「重新分析」'}）`;
+            return;
+        }
+        if (res.gameOver) {
+            state.currentBestUci = '';
+            updateEvalBarUI(res.cp);
+            drawBoardArrow('');
+            bestEl.textContent = '-';
+            pvEl.textContent = '對局已結束';
+            depthEl.textContent = `${srcName} • 終局`;
+            return;
+        }
         if (res && res.bestUci) {
             state.currentBestUci = res.bestUci;
-            updateEvalBarUI(res.cp);
-            drawBoardArrow(res.bestUci);
-            bestEl.textContent = uciPvToSan(fen, [res.bestUci]);
-            pvEl.style.whiteSpace = 'pre-line';
-            pvEl.textContent = res.lines
-                ? res.lines.map(l => `${(l.cp / 100).toFixed(2)}  ${uciPvToSan(fen, l.pv)}`).join('\n')
-                : uciPvToSan(fen, res.pv);
-            depthEl.textContent = res.lines
-                ? `Stockfish 19 Lite • D${res.depth} • ${Math.round(res.nps / 1000)}k NPS`
-                : `Apex v10 • D${res.depth}`;
+            renderLiveStats(res);
         }
     }
 
     async function runFullGameAnalysis() {
         const run = ++analysisRun;
         if (state.history.length === 0) return;
+
+        const active = apexGetActiveEngine();
+        if (!active) {
+            showToast('分析引擎尚未就緒，請稍候再試');
+            return;
+        }
+
+        const reviewVariant = engineMode === 'stockfish' ? (sfEngine?.variant || active) : 'apex';
+        const reviewName = apexEngineName(reviewVariant);
+        const targetDepth = getTargetDepthFor(reviewVariant);
+
         state.isAnalyzingGame = true;
         state.cancelAnalysisFlag = false;
         const progBox = document.getElementById('analysisProgressBox');
         const progBar = document.getElementById('analysisProgressBar');
         const progText = document.getElementById('analysisProgressText');
         progBox.classList.remove('hidden');
+        progBar.style.width = '0%';
 
         const total = state.fens.length;
         state.evals = new Array(total).fill(0);
         state.bestMoves = new Array(total).fill('');
         state.moveClasses = new Array(total).fill(null);
 
-        const targetDepth = engineMode === 'stockfish' ? 9 : 6;
-        document.getElementById('reviewEngineTag').textContent = `${engineMode === 'stockfish' ? 'Stockfish 19 Lite' : 'Apex v10'} • D${targetDepth}`;
+        document.getElementById('reviewEngineTag').textContent = `${reviewName} • D${targetDepth}（分析中）`;
+        progText.textContent = `${reviewName} 整盤分析準備中...`;
 
-        // 倒序分析；Stockfish 由多個 Worker 平行計算
-        const pool = engineMode === 'stockfish' ? apexPool(state.fens, (fen, engine) => analyzePosition(fen, { engine, maxMs: apexStrength().review, sfDepth: apexStrength().depth })) : null;
+        // 倒序分析：Lite 使用多 Worker 池；Full 重用已初始化的 sfEngine 避免重複載入 99 MB WASM
+        const pool = engineMode === 'stockfish'
+            ? apexPool(
+                state.fens,
+                (fen, engine) => analyzePosition(fen, { engine, maxMs: apexStrength().review, sfDepth: targetDepth }),
+                { variant: reviewVariant, sharedEngine: reviewVariant === 'full' ? sfEngine : null }
+            )
+            : null;
+
+        let actualVariant = reviewVariant;
+        let maxObservedDepth = 0;
+
         for (let i = total - 1; i >= 0; i--) {
-            if (state.cancelAnalysisFlag) break;
-            const res = pool ? await pool.results[i] : await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260 });
+            if (state.cancelAnalysisFlag) {
+                if (pool) pool.close();
+                return;
+            }
+            const res = pool
+                ? await pool.results[i]
+                : await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260 });
             if (pool && (run !== analysisRun || state.cancelAnalysisFlag || res.failed || res.cancelled)) pool.close();
             if (pool && i === 0) pool.close();
             if (run !== analysisRun) return;
-            if (res.failed || res.cancelled) { abortAnalysis('分析未完成，沒有產生報告'); return; }
+            if (res.failed || res.cancelled) {
+                abortAnalysis(`${reviewName} 分析未完成（${res.error || '已中止'}），沒有產生報告`);
+                return;
+            }
+            if (res.engineVariant) actualVariant = res.engineVariant;
+            if (res.depth) maxObservedDepth = Math.max(maxObservedDepth, res.depth);
             state.evals[i] = res.cp || 0;
             state.bestMoves[i] = res.bestUci || '';
             const done = total - i;
             progBar.style.width = `${Math.round((done / total) * 100)}%`;
-            progText.textContent = `分析中 ${done} / ${total}`;
+            const workerHint = pool && pool.size > 1 ? `（${pool.size} 核心）` : '';
+            progText.textContent = `${apexEngineName(actualVariant)}${workerHint} 分析中 ${done} / ${total}`;
         }
 
         // 計算 5 級著法分類與 CAPS 風格精準度
@@ -3525,14 +3846,17 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
         const wAcc = calcCaps(wAccs, wVols);
         const bAcc = calcCaps(bAccs, bVols);
+        const finalDepth = maxObservedDepth || targetDepth;
+
+        progBox.classList.add('hidden');
+        state.isAnalyzingGame = false;
+        apexSetReviewEngine(actualVariant, finalDepth);
+
         renderReviewStats(wAcc, bAcc);
         renderMoveList();
         drawEvalChart();
         renderBoard();
         updateRogerCoachForPly(state.currentPly);
-
-        progBox.classList.add('hidden');
-        state.isAnalyzingGame = false;
     }
 
     function renderReviewStats(wAcc, bAcc) {
@@ -3727,6 +4051,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         for (const m of state.history) { replay.move(m); state.fens.push(replay.fen()); }
         state.evals = []; state.bestMoves = []; state.moveClasses = [];
         state.currentPly = 0;
+        apexSetReviewEngine(null, null);
 
         renderBoard();
         renderMoveList();
@@ -3890,6 +4215,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         state.fens = [state.chess.fen()];
         state.evals = []; state.bestMoves = []; state.moveClasses = [];
         state.currentPly = 0; state.gameResult = '*';
+        apexSetReviewEngine(null, null);
         state.flipped = pm.mode === 'ai' && pm.playerColor === 'b';
 
         if (pm.mode === 'ai') {
@@ -3991,7 +4317,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         }
     }
 
-    const playSf = new SfEngine('engine/stockfish-19-lite-single.js'); // 對手專用，不影響分析引擎
+    // 對手專用獨立 Stockfish 19 Lite Worker（與分析引擎完全隔離，支援 GitHub Pages 子路徑）
+    const playSf = new SfEngine(apexEngineUrl('lite'), { variant: 'lite' });
 
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 
@@ -4037,8 +4364,16 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         } else if (cfg.blunder && Math.random() < cfg.blunder) {
             res = {}; // 走隨機合法步
         } else {
-            if (cfg.sfElo) res = await playSf.analyze(fen, { elo: cfg.sfElo, depth: 20, movetime: Math.max(300, cfg.maxMs) });
-            if (!res || res.failed) res = await analyzePosition(fen, { maxDepth: cfg.depth, maxMs: cfg.maxMs, randomness: cfg.randomness, forceApex: true });
+            if (cfg.sfElo) {
+                res = await playSf.analyze(fen, { elo: cfg.sfElo, depth: 20, movetime: Math.max(300, cfg.maxMs) });
+                if (res && !res.failed && !res.cancelled) {
+                    apexSetAiEngine('lite', 'AI 對弈使用獨立 Stockfish 19 Lite');
+                }
+            }
+            if (!res || res.failed) {
+                apexSetAiEngine('apex', `${apexEngineName('lite')} 對弈初始化失敗，改用 ${apexEngineName('apex')} 備援`);
+                res = await analyzePosition(fen, { maxDepth: cfg.depth, maxMs: cfg.maxMs, randomness: cfg.randomness, forceApex: true });
+            }
         }
         await new Promise(done => setTimeout(done, Math.max(0, 600 - (performance.now() - started))));
         if (turnId !== pm.turnId) return; // 已有較新的 AI 回合
@@ -4139,7 +4474,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         document.getElementById('playOpponentCard').classList.add('hidden');
         renderBoard();
         if (state.history.length > 0) {
-            showToast(`正在以 ${engineMode === 'stockfish' ? 'Stockfish 19 Lite' : 'Apex v10'} 進行覆盤分析...`);
+            showToast(`正在以 ${apexEngineName()} 進行覆盤分析...`);
             runFullGameAnalysis();
         }
     }
@@ -4344,20 +4679,66 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             state.soundEnabled = !state.soundEnabled;
             e.target.textContent = state.soundEnabled ? '開' : '關';
         });
-        document.getElementById('btnToggleEngine').addEventListener('click', async (e) => {
+        document.getElementById('btnToggleEngine').addEventListener('click', async () => {
+            const snap = apexGetEngineState();
             if (engineMode === 'apex') {
-                showToast('正在載入 Stockfish 19 Lite...');
-                const ok = await initStockfishWorker();
-                if (ok) {
+                stopApex();
+                const targetSf = snap.activeStockfish || snap.selected;
+                if (sfEngine && sfEngine.state === 'ready' && sfEngine.variant === targetSf) {
                     engineMode = 'stockfish';
-                    setEngineUI();
-                    showToast('已切換至 Stockfish 19 Lite');
+                    apexSetEngineState({
+                        active: sfEngine.variant,
+                        activeStockfish: sfEngine.variant,
+                        status: 'ready',
+                        lastError: '',
+                        statusText: `${apexEngineName(sfEngine.variant)} 已就緒`
+                    });
+                    showToast(`已切換至 ${apexEngineName(sfEngine.variant)}`);
                     runLiveAnalysis();
-                } else showToast('Stockfish 載入失敗，維持 Apex v10');
+                    return;
+                }
+
+                const opSeq = ++engineOpSeq;
+                showToast(`正在載入 ${apexEngineName(targetSf)}...`);
+                apexSetEngineState({
+                    status: 'initializing',
+                    statusText: `正在載入 ${apexEngineName(targetSf)}（等待 UCI readyok）...`
+                });
+                const res = await initStockfishVariant(targetSf, opSeq);
+                if (res.stale) return;
+                if (res.ok) {
+                    engineMode = 'stockfish';
+                    apexSetEngineState({
+                        active: res.variant,
+                        activeStockfish: res.variant,
+                        status: 'ready',
+                        lastError: '',
+                        statusText: `${apexEngineName(res.variant)} 已就緒`
+                    });
+                    showToast(`已切換至 ${apexEngineName(res.variant)}`);
+                    runLiveAnalysis();
+                } else {
+                    apexSetEngineState({
+                        active: 'apex',
+                        status: 'fallback',
+                        lastError: `${apexEngineName(targetSf)} 載入失敗（${res.error}），維持 ${apexEngineName('apex')}`,
+                        statusText: `${apexEngineName('apex')}（備援執行中）`
+                    });
+                    showToast(`${apexEngineName(targetSf)} 載入失敗（${res.error}），維持 ${apexEngineName('apex')}`);
+                }
             } else {
+                // 切換至 Apex Engine，不影響 localStorage 中的 Stockfish Lite/Full 設定
+                engineOpSeq++;
+                sfEngine?.cancel();
                 engineMode = 'apex';
-                setEngineUI();
-                showToast('已切換至 Apex v10');
+                initApexWorker();
+                apexSetEngineState({
+                    active: 'apex',
+                    status: 'ready',
+                    lastError: '',
+                    statusText: `${apexEngineName('apex')} 已就緒`
+                });
+                showToast(`已切換至 ${apexEngineName('apex')}`);
                 runLiveAnalysis();
             }
         });
@@ -4472,7 +4853,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             if (res.bestUci) {
                 state.currentBestUci = res.bestUci;
                 drawBoardArrow(res.bestUci);
-                showToast(`提示：${uciPvToSan(state.chess.fen(), [res.bestUci])}`);
+                showToast(`提示（${apexEngineName('apex')}）：${uciPvToSan(state.chess.fen(), [res.bestUci])}`);
             }
         });
         document.getElementById('btnPlayUndo').addEventListener('click', () => {

@@ -22,8 +22,19 @@
   const stats = window.renderReviewStats, load = window.loadPgnGame;
   window.renderReviewStats = (w, b) => { accuracy = [w, b]; stats(w, b); };
   window.loadPgnGame = (...args) => { accuracy = null; return load(...args); };
-  const analysis = () => accuracy && !state.isAnalyzingGame && state.moveClasses.length === state.history.length + 1
-    ? { v: 1, evals: [...state.evals], bestMoves: [...state.bestMoves], moveClasses: [...state.moveClasses], accuracy } : null;
+  const analysis = () => {
+    if (!accuracy || state.isAnalyzingGame || state.moveClasses.length !== state.history.length + 1) return null;
+    const rev = typeof window.apexGetReviewEngine === 'function' ? window.apexGetReviewEngine() : null;
+    return {
+      v: 1,
+      evals: [...state.evals],
+      bestMoves: [...state.bestMoves],
+      moveClasses: [...state.moveClasses],
+      accuracy,
+      engineVariant: rev?.variant || null,
+      depth: rev?.depth || null
+    };
+  };
   const opening = g => {
     if (g.opening) return g.opening;
     const c = new Chess();
@@ -37,6 +48,9 @@
     loadPgnGame(g.pgn, !a);
     if (!a || a.v !== 1 || a.evals.length !== state.fens.length) { if (a) runFullGameAnalysis(); return; }
     Object.assign(state, { evals: [...a.evals], bestMoves: [...a.bestMoves], moveClasses: [...a.moveClasses] });
+    if (typeof window.apexSetReviewEngine === 'function') {
+      window.apexSetReviewEngine(a.engineVariant || null, a.depth || null);
+    }
     renderReviewStats(...a.accuracy); renderMoveList(); drawEvalChart(); goToPly(state.history.length);
   };
   const currentGame = () => {

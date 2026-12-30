@@ -91,6 +91,14 @@ input:focus,textarea:focus,select:focus{border-color:#a1a1aa!important;box-shado
 ::selection{background:#e4e4e7;color:#0f0f10}
 @media(min-width:1024px){main>section>div[class*="lg:col-span-5"]{background:transparent!important;border:0;border-left:1px solid #232326;border-radius:0}}
 #mobileNav button{display:grid;place-items:center}@media(min-width:768px){#mobileNav button{display:none}}
-#engineRow{font-size:12px;display:flex;gap:8px;align-items:center;justify-content:center}#engineChoice{background:transparent;color:inherit;border:1px solid #2e2e33;border-radius:8px;padding:6px 8px}#engineChoice option{background:#161618}
+#engineRow{width:100%;max-width:580px;font-size:12px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid #232326;border-radius:8px;background:#161618}
+#engineRow .engine-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+#engineChoice{background:transparent;color:inherit;border:1px solid #2e2e33;border-radius:8px;padding:6px 8px}
+#engineChoice option{background:#161618}
+#engineRow .engine-meta{display:flex;flex-direction:column;gap:2px;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a1a1aa;text-align:center}
+#engineRow .engine-status-pending{color:#fbbf24}
+#engineRow .engine-status-error{color:#f87171}
+#engineRow .engine-roles{color:#71717a;border-top:1px solid #232326;padding-top:4px;margin-top:2px}
+#keyErrors .review-engine-source{font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a1a1aa;margin-bottom:6px}
 #helpDialog{width:min(560px,94vw);max-height:85vh;background:#161618;color:#e4e4e7;border:1px solid #2e2e33;border-radius:12px;padding:18px;font-size:13px;line-height:1.7}
 #helpDialog h2{font-size:17px;font-weight:700}#helpDialog h3{font-weight:600;margin-top:12px}#helpDialog ul{list-style:disc;padding-left:18px;color:#a1a1aa}#helpDialog button{margin-top:14px}
