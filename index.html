@@ -1942,8 +1942,9 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#playOpponentPortrait img,#rogerPortraitBox img{animation:none!important}}
 </style>
 <link rel="stylesheet" href="v10.css">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png?v=2">
+<script src="engine-choice.js"></script>
 </head>
 <body class="min-h-screen flex flex-col font-sans antialiased">
 
@@ -3044,7 +3045,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         }
     }
 
-    const sfEngine = new SfEngine('engine/stockfish-19-lite-single.js');
+    const sfEngine = new SfEngine(apexEngineUrl());
     async function initStockfishWorker() {
         const ok = await sfEngine.init();
         sfWorker = ok ? sfEngine.worker : null;
@@ -3084,7 +3085,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         }
         const { maxDepth = 6, maxMs = 550, randomness = 0, gmMoves = [], onProgress = null, forceApex = false } = opts;
         if (engineMode === 'stockfish' && !forceApex) {
-            return sfEngine.analyze(fen, { depth: opts.sfDepth || 16, movetime: maxMs, multipv: opts.multipv || 1, live: !!opts.live });
+            return (opts.engine || sfEngine).analyze(fen, { depth: opts.sfDepth || 16, movetime: maxMs, multipv: opts.multipv || 1, live: !!opts.live });
         }
         return new Promise((resolve) => {
             if (!apexWorker) initApexWorker();
@@ -3419,7 +3420,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
         const res = await analyzePosition(fen, {
             maxDepth: 7,
-            maxMs: engineMode === 'stockfish' ? 1500 : 550,
+            maxMs: engineMode === 'stockfish' ? apexStrength().live : 550,
+            sfDepth: apexStrength().depth,
             multipv: 3,
             live: true,
             gmMoves,
@@ -3468,10 +3470,13 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         const targetDepth = engineMode === 'stockfish' ? 9 : 6;
         document.getElementById('reviewEngineTag').textContent = `${engineMode === 'stockfish' ? 'Stockfish 19 Lite' : 'Apex v10'} • D${targetDepth}`;
 
-        // 倒序分析 (終局 -> 開局) 預熱置換表
+        // 倒序分析；Stockfish 由多個 Worker 平行計算
+        const pool = engineMode === 'stockfish' ? apexPool(state.fens, (fen, engine) => analyzePosition(fen, { engine, maxMs: apexStrength().review, sfDepth: apexStrength().depth })) : null;
         for (let i = total - 1; i >= 0; i--) {
             if (state.cancelAnalysisFlag) break;
-            const res = await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260, sfDepth: 16 });
+            const res = pool ? await pool.results[i] : await analyzePosition(state.fens[i], { maxDepth: targetDepth, maxMs: 260 });
+            if (pool && (run !== analysisRun || state.cancelAnalysisFlag || res.failed || res.cancelled)) pool.close();
+            if (pool && i === 0) pool.close();
             if (run !== analysisRun) return;
             if (res.failed || res.cancelled) { abortAnalysis('分析未完成，沒有產生報告'); return; }
             state.evals[i] = res.cp || 0;
@@ -4504,5 +4509,6 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 <script src="v10.js"></script>
 <script src="extras.js"></script>
 <script src="notes.js"></script>
+<script src="help.js"></script>
 </body>
 </html>

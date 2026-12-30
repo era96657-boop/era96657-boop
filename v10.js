@@ -74,3 +74,48 @@
   window.renderReviewStats = (...args) => { stats(...args); render(); };
   window.loadPgnGame = (...args) => { box.replaceChildren(); return load(...args); };
 })();
+
+// Stockfish 分析強度：只調整思考時間（毫秒）與深度上限，引擎本身不變
+(() => {
+  const levels = { fast: { label: '快速', review: 260, live: 1500, depth: 16 }, normal: { label: '標準', review: 1000, live: 3000, depth: 20 }, deep: { label: '深入', review: 2500, live: 8000, depth: 26 } };
+  let level = 'normal';
+  try { if (levels[localStorage.getItem('apexStrength')]) level = localStorage.getItem('apexStrength'); } catch {}
+  window.apexStrength = () => levels[level];
+  const select = Object.assign(document.createElement('select'), { id: 'strength' });
+  for (const [value, l] of Object.entries(levels)) select.append(new Option(`${l.label}（整盤每步約 ${l.review / 1000} 秒）`, value));
+  select.value = level;
+  select.onchange = () => {
+    level = select.value;
+    try { localStorage.setItem('apexStrength', level); } catch {}
+    if (state.isAnalyzingGame) showToast('新設定會用在接下來的局面');
+    else if (state.history.length) runFullGameAnalysis();
+    else runLiveAnalysis();
+  };
+  const row = Object.assign(document.createElement('label'), { id: 'strengthRow', textContent: '分析強度 ' });
+  row.append(select);
+  document.querySelector('main > section > div[class*="lg:col-span-7"]').append(row);
+})();
+
+// 整盤分析用的 Lite 引擎池：手機最多 2 個，電腦最多 4 個
+window.apexPool = (fens, analyze) => {
+  const cores = navigator.hardwareConcurrency || 2;
+  const size = apexFullEngine() ? 1 : Math.min(matchMedia('(pointer: coarse)').matches ? 2 : 4, Math.max(1, cores - 1), fens.length);
+  const engines = Array.from({ length: size }, () => new SfEngine(apexEngineUrl()));
+  const done = [], results = fens.map((_, i) => new Promise(resolve => { done[i] = resolve; }));
+  let next = fens.length - 1, closed = false;
+  engines.forEach(async engine => {
+    while (!closed && next >= 0) {
+      const i = next--;
+      try { done[i](await analyze(fens[i], engine)); } catch { done[i]({ failed: true }); }
+    }
+  });
+  return { size, results, close: () => { closed = true; engines.forEach(e => e.destroy()); } };
+};
+
+// 手機控制列改用一致的線條圖示
+(() => {
+  const paths = ['M7 5v14M18 6l-7 6 7 6', 'M15 6l-7 6 7 6', 'M9 6l7 6-7 6', 'M17 5v14M6 6l7 6-7 6', 'M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4'];
+  document.querySelectorAll('#mobileNav button').forEach((b, i) => {
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`;
+  });
+})();

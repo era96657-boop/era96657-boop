@@ -50,3 +50,47 @@ main>section>div[class*="lg:col-span-7"]>*{width:100%;max-width:var(--board,100%
 #openingBar{background:#1F2937;border:1px solid #374151;border-radius:10px;padding:8px 10px}
 @media(max-width:420px){#engineModeLabel,#engineModeLabel~span{display:none!important}}
 .btn-primary{box-shadow:none!important}#btnReanalyze{white-space:nowrap}
+#strengthRow{font-size:12px;display:flex;gap:8px;align-items:center;justify-content:center}#strength{background:#1F2937;color:#f3f4f6;border:1px solid #374151;border-radius:8px;padding:6px 8px}
+
+/* 動畫與細節：150–200ms，只動 transform / opacity / 顏色 */
+button,select,input,textarea{transition:background-color .15s,border-color .15s,color .15s,transform .15s,box-shadow .15s}
+button:not(:disabled):active{transform:scale(.96)}
+input:focus,textarea:focus,select:focus{border-color:#F5C76B!important;box-shadow:0 0 0 3px #F5C76B33;outline:none}
+@media(hover:hover){
+  .btn-primary:not(:disabled):hover,#mobileNav button:hover{transform:translateY(-1px)}
+  #keyErrors button:hover,#openingDialog .hit:hover,#libraryDialog .row:has(>span):hover{background:#374151}
+}
+#libraryDialog .row:has(>span){padding:8px;border-radius:10px;border-bottom:1px solid #374151}
+dialog[open]{animation:v10pop .18s ease-out}
+dialog::backdrop{backdrop-filter:blur(3px)}
+#keyErrors button,#notesBox .var{animation:v10rise .2s ease-out both}
+[id^="tabPanel"]:not(.hidden){animation:v10rise .18s ease-out}
+#openingBar span{animation:v10fade .2s}
+*{scrollbar-width:thin;scrollbar-color:#4b5563 transparent}
+::selection{background:#F5C76B;color:#111827}
+@keyframes v10pop{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@keyframes v10rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes v10fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 極簡配色：黑、白、灰；顏色只留給棋步評價 */
+*{--sq-light:#e8e8e6!important;--sq-dark:#8b8d91!important;--sq-highlight:rgba(250,204,21,.35)!important}
+body,#mobileNav button{background:#0f0f10!important}
+body>header,#mobileNav{background:#0f0f10!important;border-color:#232326!important}
+[class*="bg-[#171715]"],[class*="bg-[#1b1b18]"],[class*="bg-[#1f1f1c]"],[class*="bg-[#111110]"],.ui-card,#openingBar,#openingDialog,#libraryDialog{background:#161618!important;border-color:#232326!important}
+.btn-ghost,.btn-minimal,#strength{background:transparent!important;border-color:#2e2e33!important;color:#e4e4e7}
+.btn-ghost:hover,.btn-minimal:hover{border-color:#a1a1aa!important;color:#fff}
+.btn-primary,.btn-primary:hover,[class*="bg-[#81b64c]"]{background:#f4f4f5!important;color:#0f0f10!important;border-color:#f4f4f5!important}
+.tab-btn.active{color:#fff!important;border-bottom-color:#fff!important}
+.ui-card,.board-shell{box-shadow:none!important}
+.board-shell{border-radius:6px!important}
+#openingBar,#keyErrors h3,#notesBox h3,#libraryDialog h2{color:#e4e4e7!important}
+#boardSize{accent-color:#e4e4e7}
+input:focus,textarea:focus,select:focus{border-color:#a1a1aa!important;box-shadow:none!important}
+:focus-visible{outline-color:#e4e4e7}
+::selection{background:#e4e4e7;color:#0f0f10}
+@media(min-width:1024px){main>section>div[class*="lg:col-span-5"]{background:transparent!important;border:0;border-left:1px solid #232326;border-radius:0}}
+#mobileNav button{display:grid;place-items:center}@media(min-width:768px){#mobileNav button{display:none}}
+#engineRow{font-size:12px;display:flex;gap:8px;align-items:center;justify-content:center}#engineChoice{background:transparent;color:inherit;border:1px solid #2e2e33;border-radius:8px;padding:6px 8px}#engineChoice option{background:#161618}
+#helpDialog{width:min(560px,94vw);max-height:85vh;background:#161618;color:#e4e4e7;border:1px solid #2e2e33;border-radius:12px;padding:18px;font-size:13px;line-height:1.7}
+#helpDialog h2{font-size:17px;font-weight:700}#helpDialog h3{font-weight:600;margin-top:12px}#helpDialog ul{list-style:disc;padding-left:18px;color:#a1a1aa}#helpDialog button{margin-top:14px}
