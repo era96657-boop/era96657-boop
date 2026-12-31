@@ -50,7 +50,7 @@
     return expectedFromCp(line.cp, cpToWinPct, color);
   }
   function gradeFromLoss(loss) {
-    if (loss <= 0.05) return 'best';
+    if (loss <= 0) return 'best';
     if (loss < 2) return 'excellent';
     if (loss < 5) return 'good';
     if (loss < 10) return 'inaccuracy';
@@ -131,7 +131,7 @@
       let loss = Number.isFinite(bestExpected) && Number.isFinite(actualExpected)
         ? Math.max(0, (bestExpected - actualExpected) * 100) : 0;
       if (playedUci === bestUci || forced) loss = 0;
-      if (loss <= 0.05) loss = 0;
+      if (loss < 0) loss = 0;
       const secondExpected = expectedForLine(secondLine, fens[ply - 1], mover, cpToWinPct);
       const secondBestGap = secondExpected === null || bestExpected === null
         ? null : Math.max(0, bestExpected - secondExpected);
@@ -154,7 +154,7 @@
 
       // Brilliant: a non-pawn piece is en prise, but the strongest reply declines it.
       let brilliantReason = '';
-      if (!forced && !move.captured && !move.promotion && loss <= 2 && bestExpected !== null && bestExpected >= 0.45) {
+      if (!forced && !move.captured && !move.promotion && loss < 2 && bestExpected !== null && bestExpected >= 0.45) {
         try {
           const offeredPiece = new Chess(fens[ply - 1]).get(move.from);
           if (offeredPiece && offeredPiece.type !== 'p' && offeredPiece.type !== 'k') {
@@ -168,7 +168,7 @@
         } catch (_) {}
       }
       const isBestOrEquivalent = loss === 0;
-      const great = !forced && isBestOrEquivalent && bestExpected !== null && bestExpected >= 0.45
+      const great = !forced && isBestOrEquivalent && bestExpected !== null && bestExpected >= 0.49
         && secondBestGap !== null && secondBestGap >= 0.10;
       const bookKey = sans.join(' ');
       const book = isStandardStart && bookPrefixes.has(bookKey) && loss <= 2;
@@ -176,7 +176,7 @@
       if (missReason) grade = 'miss';
       else if (brilliantReason) grade = 'brilliant';
       else if (great) grade = 'great';
-      else if (book) grade = 'book';
+      else if (book && ['best', 'excellent', 'good'].includes(grade)) grade = 'book';
       result[ply] = {
         ply, color: mover, san: move.san, playedUci, class: grade,
         winLoss: Number(loss.toFixed(3)),
