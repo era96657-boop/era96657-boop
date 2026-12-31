@@ -102,3 +102,20 @@ input:focus,textarea:focus,select:focus{border-color:#a1a1aa!important;box-shado
 #keyErrors .review-engine-source{font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#a1a1aa;margin-bottom:6px}
 #helpDialog{width:min(560px,94vw);max-height:85vh;background:#161618;color:#e4e4e7;border:1px solid #2e2e33;border-radius:12px;padding:18px;font-size:13px;line-height:1.7}
 #helpDialog h2{font-size:17px;font-weight:700}#helpDialog h3{font-weight:600;margin-top:12px}#helpDialog ul{list-style:disc;padding-left:18px;color:#a1a1aa}#helpDialog button{margin-top:14px}
+
+/* Complete per-move review */
+#moveReviewPanel{margin-top:14px;padding-top:14px;border-top:1px solid #27272a;display:flex;flex-direction:column;gap:9px}
+#moveReviewPanel .mr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#moveReviewPanel h3{font-size:13px;font-weight:700;color:#f4f4f5}
+#moveReviewPanel .mr-meta{font-size:10px;color:#a1a1aa}
+#moveReviewPanel select{background:#161618;color:#e4e4e7;border:1px solid #3f3f46;border-radius:7px;padding:6px 8px;font-size:11px;max-width:100%}
+#moveReviewPanel .mr-list{display:flex;flex-direction:column;gap:5px;max-height:420px;overflow:auto;padding-right:2px}
+#moveReviewPanel .mr-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;text-align:left;background:#161618;border:1px solid #27272a;border-radius:7px;padding:7px 9px;min-height:36px}
+#moveReviewPanel .mr-row.active{border-color:#a1a1aa;background:#27272a}
+#moveReviewPanel .mr-row .mr-san{font-size:12px;color:#e4e4e7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#moveReviewPanel .mr-row .mr-grade{font-size:10px;font-weight:700;text-align:right;white-space:nowrap}
+#moveReviewPanel .mr-detail{background:#161618;border:1px solid #27272a;border-radius:8px;padding:10px;font-size:11px;color:#d4d4d8;line-height:1.6;display:flex;flex-direction:column;gap:4px}
+#moveReviewPanel .mr-detail strong{color:#f4f4f5}
+#moveReviewPanel .mr-muted{color:#a1a1aa}
+#moveReviewPanel .mr-empty{font-size:11px;color:#a1a1aa;padding:10px 2px}
+@media(max-width:767px){#moveReviewPanel .mr-list{max-height:340px}#moveReviewPanel .mr-row{padding:8px}}

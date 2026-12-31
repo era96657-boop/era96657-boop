@@ -47,11 +47,11 @@
   const make = (tag, text, parent) => parent.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
   const score = cp => Math.abs(cp) > 28000 ? (cp > 0 ? '白方將死優勢' : '黑方將死優勢') : (cp > 0 ? '+' : '') + (cp / 100).toFixed(2);
   const san = i => state.bestMoves[i] ? uciPvToSan(state.fens[i], [state.bestMoves[i]]) : '';
-  const labels = { inaccuracy: '疑問手 ?!', mistake: '錯著 ?', blunder: '漏著 ??' };
+  const labels = { brilliant: 'Brilliant !!', great: 'Great Move !', inaccuracy: 'Inaccuracy ?!', mistake: 'Mistake ?', blunder: 'Blunder ??', miss: 'Miss：錯失機會' };
 
   function render() {
     box.replaceChildren();
-    make('h3', '關鍵錯誤', box);
+    make('h3', '關鍵棋步', box);
     const rev = typeof window.apexGetReviewEngine === 'function' ? window.apexGetReviewEngine() : null;
     const srcName = rev?.name || (typeof window.apexEngineName === 'function' ? window.apexEngineName() : '');
     if (srcName) {
@@ -72,7 +72,7 @@
       make('span', `評估（白方視角）：${score(state.evals[i])} → ${score(state.evals[i + 1])}`, item);
       if (san(i + 1)) make('span', `對手的最佳回應：${san(i + 1)}`, item);
     });
-    if (!found) make('p', '這次分析沒有發現疑問手、錯著或漏著。', box);
+    if (!found) make('p', '這次分析沒有發現 Brilliant、Great Move 或重大錯失。', box);
   }
 
   // 掛在既有函式外層，不改分析邏輯
