@@ -3078,7 +3078,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         return new SfEngine(apexEngineUrl(clean), {
             variant: clean,
             onStatus: ({ name, phase, detail }) => {
-                if (phase === 'loading' || phase === 'uciok') {
+                if (phase === 'loading' || phase === 'downloading' || phase === 'uciok') {
                     apexSetEngineState({ status: 'initializing', statusText: detail || `正在初始化 ${name}...` });
                 }
             }
@@ -3198,6 +3198,15 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         const opSeq = ++engineOpSeq;
         const target = apexGetSelectedEngine();
         engineMode = 'stockfish';
+        if (target === 'full' && typeof window.apexFullAssetCacheReady === 'function') {
+            apexSetEngineState({ status: 'initializing', statusText: '正在準備 Stockfish Full 本機快取...' });
+            try {
+                await Promise.race([
+                    window.apexFullAssetCacheReady(),
+                    new Promise(resolve => setTimeout(resolve, 2000))
+                ]);
+            } catch {}
+        }
         apexSetEngineState({
             startupTarget: target,
             active: null,

@@ -19,7 +19,7 @@ jobs:
           node-version: 22
       - name: Check JavaScript syntax
         run: |
-          for file in apex.js engine.js zh.js library.js v10.js extras.js notes.js help.js move-review.js; do
+          for file in apex.js engine.js zh.js library.js v10.js extras.js notes.js help.js move-review.js sw.js; do
             node --check "$file"
           done
           node <<'NODE'
