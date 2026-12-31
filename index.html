@@ -3808,6 +3808,23 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         }
 
         // 計算 5 級著法分類與 CAPS 風格精準度
+        // 複查：可疑的著法用約 4 倍時間重算前後局面，減少誤判
+        if (engineMode === 'stockfish') {
+            const recheck = new Set();
+            for (let p = 1; p < total; p++) {
+                const side = state.history[p - 1].color === 'w' ? 1 : -1;
+                if ((cpToWinPct(state.evals[p - 1]) - cpToWinPct(state.evals[p])) * side > 4.5) recheck.add(p - 1).add(p);
+            }
+            if (recheck.size) showToast(`複查 ${recheck.size} 個關鍵局面…`);
+            for (const i of recheck) {
+                const s = apexStrength();
+                const res = await analyzePosition(state.fens[i], { maxMs: Math.min(8000, s.review * 4), sfDepth: s.depth + 4 });
+                if (run !== analysisRun || state.cancelAnalysisFlag) { state.isAnalyzingGame = false; progBox.classList.add('hidden'); return; }
+                if (res.failed || res.cancelled) continue;
+                state.evals[i] = res.cp || 0;
+                state.bestMoves[i] = res.bestUci || '';
+            }
+        }
         const wAccs = [], bAccs = [], wVols = [], bVols = [];
         for (let ply = 1; ply < total; ply++) {
             const mv = state.history[ply - 1];
@@ -3818,6 +3835,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             const isBest = playedUci === state.bestMoves[ply - 1];
             let winLoss = isBest ? 0 : Math.max(0, beforeWin - afterWin);
             if (beforeWin > 93 || beforeWin < 7) winLoss *= 0.65;
+            const forced = new Chess(state.fens[ply - 1]).moves().length === 1;
+            if (forced) winLoss = 0; // 唯一合法著法不算表現
 
             let cls = 'good';
             if (isBest || winLoss <= 1.2) cls = 'best';
@@ -3829,6 +3848,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
             const acc = winLossToMoveAcc(winLoss);
             const vol = Math.max(0.5, Math.min(4, Math.abs(beforeWin - 50) < 35 ? 2.2 : 1.0));
+            if (forced) continue;
             if (isW) { wAccs.push(acc); wVols.push(vol); } else { bAccs.push(acc); bVols.push(vol); }
         }
 
@@ -3865,8 +3885,9 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         document.getElementById('whiteAccuracyVal').textContent = wAcc.toFixed(1);
         document.getElementById('blackAccuracyVal').textContent = bAcc.toFixed(1);
         const est = (a) => Math.round(400 + Math.pow(a / 100, 2.3) * 2300);
-        document.getElementById('whiteEstRating').textContent = `~${est(wAcc)}`;
-        document.getElementById('blackEstRating').textContent = `~${est(bAcc)}`;
+        const moved = c => state.history.filter(m => m.color === c).length;
+        document.getElementById('whiteEstRating').textContent = moved('w') < 15 ? '步數不足' : `~${est(wAcc)}`;
+        document.getElementById('blackEstRating').textContent = moved('b') < 15 ? '步數不足' : `~${est(bAcc)}`;
 
         const counts = { w: { best:0, good:0, inaccuracy:0, mistake:0, blunder:0 }, b: { best:0, good:0, inaccuracy:0, mistake:0, blunder:0 } };
         for (let i = 1; i < state.moveClasses.length; i++) {
@@ -3886,33 +3907,26 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         }).join('');
 
         // 階段表現
-        const phases = [
-            { name: '開局', from: 1, to: Math.min(16, state.history.length) },
-            { name: '中局', from: 17, to: Math.min(50, state.history.length) },
-            { name: '殘局', from: 51, to: state.history.length }
-        ];
-        const phaseGrade = (from, to, color) => {
-            let bad = 0, tot = 0;
-            for (let p = from; p <= to; p++) {
-                if (state.history[p - 1]?.color !== color) continue;
-                tot++;
-                const c = state.moveClasses[p];
-                if (c === 'blunder') bad += 2.5;
-                else if (c === 'mistake') bad += 1.5;
-                else if (c === 'inaccuracy') bad += 0.5;
-            }
-            if (!tot) return '-';
-            const ratio = bad / tot;
-            if (ratio <= 0.15) return '★ 全對';
-            if (ratio <= 0.45) return '穩健';
-            if (ratio <= 0.9) return '偏軟';
-            return '崩盤';
+        // 依子力分期：雙方兵與王以外的子力合計 13 分以下為殘局，前 10 回合且子力多為開局
+        const material = fen => [...fen.split(' ')[0]].reduce((n, ch) => n + ({ n: 3, b: 3, r: 5, q: 9 }[ch.toLowerCase()] || 0), 0);
+        const phaseOf = p => { const m = material(state.fens[p - 1]); return m <= 13 ? 2 : (p <= 20 && m >= 50 ? 0 : 1); };
+        const phases = ['開局', '中局', '殘局'].map((name, id) => ({ name, id }));
+        const phaseGrade = (id, color) => {
+            const list = [];
+            state.history.forEach((mv, i) => {
+                const p = i + 1;
+                if (mv.color !== color || phaseOf(p) !== id || !state.moveClasses[p]) return;
+                const side = color === 'w' ? 1 : -1;
+                const loss = state.moveClasses[p] === 'best' ? 0 : Math.max(0, (cpToWinPct(state.evals[p - 1]) - cpToWinPct(state.evals[p])) * side);
+                list.push(winLossToMoveAcc(loss));
+            });
+            return list.length ? `${(list.reduce((x, y) => x + y, 0) / list.length).toFixed(1)}（${list.length} 步）` : '-';
         };
         document.getElementById('phaseAssessmentGrid').innerHTML = phases.map(ph => `
             <div class="grid grid-cols-3 text-center py-0.5 text-[11px]">
-                <span class="text-[#eceae4]">${phaseGrade(ph.from, ph.to, 'w')}</span>
+                <span class="text-[#eceae4]">${phaseGrade(ph.id, 'w')}</span>
                 <span class="text-[#686660]">${ph.name}</span>
-                <span class="text-[#b8b6b0]">${phaseGrade(ph.from, ph.to, 'b')}</span>
+                <span class="text-[#b8b6b0]">${phaseGrade(ph.id, 'b')}</span>
             </div>
         `).join('');
 

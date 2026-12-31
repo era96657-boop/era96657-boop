@@ -83,7 +83,7 @@
 
 // Stockfish 分析強度：只調整思考時間（毫秒）與深度上限，引擎本身不變
 (() => {
-  const levels = { fast: { label: '快速', review: 260, live: 1500, depth: 16 }, normal: { label: '標準', review: 1000, live: 3000, depth: 20 }, deep: { label: '深入', review: 2500, live: 8000, depth: 26 } };
+  const levels = { precise: { label: '精準', review: 5000, live: 10000, depth: 28 }, fast: { label: '快速', review: 260, live: 1500, depth: 16 }, normal: { label: '標準', review: 1000, live: 3000, depth: 20 }, deep: { label: '深入', review: 2500, live: 8000, depth: 26 } };
   let level = 'normal';
   try { if (levels[localStorage.getItem('apexStrength')]) level = localStorage.getItem('apexStrength'); } catch {}
   window.apexStrength = () => levels[level];
