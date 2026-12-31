@@ -88,6 +88,7 @@ class SfEngine {
             sawUciOk = true;
             this._emitStatus('uciok', `${this.getEngineName()} 收到 uciok，正在確認 readyok...`);
             w.postMessage('setoption name Hash value 32');
+            w.postMessage('setoption name UCI_ShowWDL value true');
             w.postMessage('isready');
             return;
           }
@@ -192,6 +193,7 @@ class SfEngine {
                   depth: top.depth,
                   nodes,
                   nps,
+                  wdl: top.wdl || null,
                   lines: lines.filter(Boolean),
                   engineVariant: this.variant,
                   engineName: this.getEngineName()
@@ -206,6 +208,8 @@ class SfEngine {
             if (!m) return;
             const idx = Number((l.match(/ multipv (\d+)/) || [0, 1])[1]) - 1;
             const n = Number(m[3]);
+            const wm = l.match(/wdl (\d+) (\d+) (\d+)/);
+            const wdl = wm ? { win: Number(wm[1]), draw: Number(wm[2]), loss: Number(wm[3]) } : null;
             nps = Number((l.match(/ nps (\d+)/) || [0, nps])[1]);
             nodes = Number((l.match(/ nodes (\d+)/) || [0, nodes])[1]);
             const scoreCp = sign * (m[2] === 'cp' ? n : (n > 0 ? 29000 - n : -29000 - n));
@@ -213,7 +217,8 @@ class SfEngine {
               depth: +m[1],
               cp: scoreCp,
               mate: m[2] === 'mate' ? sign * n : null,
-              pv: m[4].trim().split(/\s+/)
+              pv: m[4].trim().split(/\s+/),
+              wdl
             };
 
             if (onProgress && idx === 0 && !stale()) {
@@ -226,6 +231,7 @@ class SfEngine {
                   depth: top.depth,
                   nodes,
                   nps,
+                  wdl: top.wdl || null,
                   lines: lines.filter(Boolean),
                   engineVariant: this.variant,
                   engineName: this.getEngineName()

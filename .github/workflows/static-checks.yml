@@ -1,0 +1,61 @@
+name: Static JavaScript checks
+
+on:
+  push:
+    branches:
+      - main
+      - feature/complete-move-review-grading
+  pull_request:
+
+jobs:
+  syntax-and-grading:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          for file in apex.js engine.js zh.js library.js v10.js extras.js notes.js help.js move-review.js; do
+            node --check "$file"
+          done
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+            .filter(match => !/\bsrc\s*=/.test(match[1]));
+          if (!scripts.length) throw new Error('No inline JavaScript found in index.html');
+          scripts.forEach((match, index) => new vm.Script(match[2], { filename: `index-inline-${index + 1}.js` }));
+          console.log(`Checked ${scripts.length} inline script(s).`);
+          NODE
+      - name: Test move grade boundaries and WDL conversion
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const sandbox = {
+            window: {},
+            document: { getElementById: () => null },
+            console
+          };
+          vm.runInNewContext(fs.readFileSync('move-review.js', 'utf8'), sandbox, { filename: 'move-review.js' });
+          const api = sandbox.window.ApexMoveReview;
+          assert.ok(api, 'ApexMoveReview API should be exported');
+          const results = api.selfTest();
+          assert.ok(results.every(test => test.passed), JSON.stringify(results, null, 2));
+          assert.equal(api.gradeFromLoss(0), 'best');
+          assert.equal(api.gradeFromLoss(0.01), 'excellent');
+          assert.equal(api.gradeFromLoss(2), 'good');
+          assert.equal(api.gradeFromLoss(5), 'inaccuracy');
+          assert.equal(api.gradeFromLoss(10), 'mistake');
+          assert.equal(api.gradeFromLoss(20), 'mistake');
+          assert.equal(api.gradeFromLoss(20.01), 'blunder');
+          assert.equal(api.expectedFromWdl({ win: 500, draw: 500, loss: 0 }), 0.75);
+          assert.equal(api.expectedFromWdl({ win: 0, draw: 0, loss: 0 }), null);
+          console.log('Move-grade boundary and WDL tests passed.');
+          NODE

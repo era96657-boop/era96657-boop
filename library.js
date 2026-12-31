@@ -26,10 +26,12 @@
     if (!accuracy || state.isAnalyzingGame || state.moveClasses.length !== state.history.length + 1) return null;
     const rev = typeof window.apexGetReviewEngine === 'function' ? window.apexGetReviewEngine() : null;
     return {
-      v: 1,
+      v: 2,
       evals: [...state.evals],
       bestMoves: [...state.bestMoves],
       moveClasses: [...state.moveClasses],
+      positionEvals: (state.positionEvals || []).map(x => x ? { ...x } : null),
+      moveReview: (state.moveReview || []).map(x => x ? { ...x } : null),
       accuracy,
       engineVariant: rev?.variant || null,
       depth: rev?.depth || null
@@ -46,8 +48,8 @@
     dlg.close();
     const a = g.analysis;
     loadPgnGame(g.pgn, !a);
-    if (!a || a.v !== 1 || a.evals.length !== state.fens.length) { if (a) runFullGameAnalysis(); return; }
-    Object.assign(state, { evals: [...a.evals], bestMoves: [...a.bestMoves], moveClasses: [...a.moveClasses] });
+    if (!a || a.v !== 2 || a.evals.length !== state.fens.length || !Array.isArray(a.positionEvals) || a.positionEvals.length !== state.fens.length || !Array.isArray(a.moveReview) || a.moveReview.length !== state.fens.length) { if (a) runFullGameAnalysis(); return; }
+    Object.assign(state, { evals: [...a.evals], bestMoves: [...a.bestMoves], moveClasses: [...a.moveClasses], positionEvals: [...a.positionEvals], moveReview: [...a.moveReview] });
     if (typeof window.apexSetReviewEngine === 'function') {
       window.apexSetReviewEngine(a.engineVariant || null, a.depth || null);
     }
