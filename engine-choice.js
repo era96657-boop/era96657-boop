@@ -56,32 +56,6 @@
 
   const initialSelected = readSelectedFromStorage();
 
-  // Full WASM is ~99 MB. Cache it once on this origin so later launches can reuse it.
-  const fullAssetCacheReady = (() => {
-    if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return Promise.resolve(false);
-    try {
-      const swUrl = resolveAssetUrl('sw.js');
-      const scope = new URL('./', document.baseURI || location.href).pathname;
-      return navigator.serviceWorker.register(swUrl, { scope, updateViaCache: 'none' })
-        .then(async registration => {
-          await navigator.serviceWorker.ready;
-          if (!navigator.serviceWorker.controller) {
-            await Promise.race([
-              new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true })),
-              new Promise(resolve => setTimeout(resolve, 1800))
-            ]);
-          }
-          try { await navigator.storage?.persist?.(); } catch {}
-          return !!navigator.serviceWorker.controller || !!registration.active;
-        })
-        .catch(error => { console.warn('[Apex] Full engine cache unavailable:', error); return false; });
-    } catch (error) {
-      console.warn('[Apex] Full engine cache unavailable:', error);
-      return Promise.resolve(false);
-    }
-  })();
-  window.apexFullAssetCacheReady = () => fullAssetCacheReady;
-
   const engineState = {
     selected: initialSelected,          // localStorage 中保存的版本（下次啟動版本）
     startupTarget: initialSelected,     // 本次頁面啟動時嘗試載入的 Stockfish 版本

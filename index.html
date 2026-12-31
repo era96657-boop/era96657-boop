@@ -2273,8 +2273,9 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                         </div>
                     </div>
 
-                    <!-- 白黑雙方十類棋步評級統計 -->
+                    <!-- 三欄式 5 級著法統計表 -->
                     <div id="moveStatsTable" class="space-y-0.5 pt-3 border-t border-[#22221f] text-xs"></div>
+                    <p id="moveGradeLegend" class="text-[10px] leading-relaxed text-[#8c8a84]">評分標準：Best ＝ 0%；Excellent ＜ 2%；Good 2–5%；Inaccuracy 5–10%；Mistake 10–20%；Blunder ＞ 20%。Brilliant ＝ 引擎確認有補償的正確棄子；Great Move ＝ 維持優勢／和局的關鍵唯一著法；Book ＝ 開局庫定式；Miss ＝ 錯過直接將殺或重大得子。</p>
 
                     <!-- 四階段能力評估 -->
                     <div class="pt-3 border-t border-[#22221f] space-y-1.5">
@@ -2430,7 +2431,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
     <script>
     // =========================================================================
-    // 1. 全域狀態、常數、5 級著法分類與通用輔助函式
+    // 1. 全域狀態、常數、十級著法分類與通用輔助函式
     // =========================================================================
     const state = {
         chess: new Chess(),
@@ -2439,8 +2440,9 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         evals: [],          // 每個 ply 的白方視角評分 (centipawns)
         bestMoves: [],      // 每個 ply 引擎推薦最佳著法 UCI
         moveClasses: [],    // 每個 ply (1..N) 的分類 key
-        positionEvals: [],  // 每個 FEN 的完整引擎分析（WDL、MultiPV、PV）
-        moveReview: [],     // 每步棋的獨立評級與解釋
+        positionEvals: [],  // 每個局面的引擎評分、WDL 與 MultiPV
+        moveLosses: [],     // 每步棋損失的預期得分率百分點
+        moveForced: [],     // 是否只有唯一合法著法
         currentPly: 0,
         flipped: false,
         showArrow: true,
@@ -2897,16 +2899,16 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
     }
 
     const MOVE_CLASS_META = {
-        brilliant:  { label: 'Brilliant', symbol: '!!', color: '#a78bfa', textClass: 'text-[#a78bfa]', bgBadge: '#7c3aed' },
-        great:      { label: 'Great Move', symbol: '!', color: '#60a5fa', textClass: 'text-[#60a5fa]', bgBadge: '#2563eb' },
-        best:       { label: 'Best', symbol: '★', color: '#4ade80', textClass: 'text-[#4ade80]', bgBadge: '#16a34a' },
-        excellent:  { label: 'Excellent', symbol: '✓✓', color: '#2dd4bf', textClass: 'text-[#2dd4bf]', bgBadge: '#0f766e' },
-        good:       { label: 'Good', symbol: '✓', color: '#a3e635', textClass: 'text-[#a3e635]', bgBadge: '#65a30d' },
-        book:       { label: 'Book', symbol: '▤', color: '#a1a1aa', textClass: 'text-[#a1a1aa]', bgBadge: '#52525b' },
-        inaccuracy: { label: 'Inaccuracy', symbol: '?!', color: '#facc15', textClass: 'text-[#facc15]', bgBadge: '#ca8a04' },
-        mistake:    { label: 'Mistake', symbol: '?', color: '#fb923c', textClass: 'text-[#fb923c]', bgBadge: '#ea580c' },
-        blunder:    { label: 'Blunder', symbol: '??', color: '#f87171', textClass: 'text-[#f87171]', bgBadge: '#dc2626' },
-        miss:       { label: 'Miss', symbol: '✕', color: '#fb7185', textClass: 'text-[#fb7185]', bgBadge: '#e11d48' }
+        brilliant:  { label: 'Brilliant 驚艷好棋', symbol: '!!', color: '#a78bfa', textClass: 'text-[#a78bfa]', bgBadge: '#7c3aed' },
+        great:      { label: 'Great Move 絕妙棋', symbol: '!', color: '#60a5fa', textClass: 'text-[#60a5fa]', bgBadge: '#2563eb' },
+        best:       { label: 'Best 最佳棋', symbol: '★', color: '#4ade80', textClass: 'text-[#4ade80]', bgBadge: '#16a34a' },
+        excellent:  { label: 'Excellent 優秀', symbol: '✓✓', color: '#2dd4bf', textClass: 'text-[#2dd4bf]', bgBadge: '#0f766e' },
+        good:       { label: 'Good 好棋', symbol: '✓', color: '#a3e635', textClass: 'text-[#a3e635]', bgBadge: '#65a30d' },
+        book:       { label: 'Book 開局庫', symbol: '▤', color: '#a1a1aa', textClass: 'text-[#a1a1aa]', bgBadge: '#52525b' },
+        inaccuracy: { label: 'Inaccuracy 疑問手', symbol: '?!', color: '#facc15', textClass: 'text-[#facc15]', bgBadge: '#ca8a04' },
+        mistake:    { label: 'Mistake 錯著', symbol: '?', color: '#fb923c', textClass: 'text-[#fb923c]', bgBadge: '#ea580c' },
+        blunder:    { label: 'Blunder 漏著', symbol: '??', color: '#f87171', textClass: 'text-[#f87171]', bgBadge: '#dc2626' },
+        miss:       { label: 'Miss 錯失機會', symbol: '✕', color: '#fb7185', textClass: 'text-[#fb7185]', bgBadge: '#e11d48' }
     };
     const MOVE_CLASS_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'miss'];
 
@@ -2994,16 +2996,16 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         const bestHint = bestUci ? `（引擎建議 ${bestUci.slice(0,2)}→${bestUci.slice(2,4)}）` : '';
 
         const pool = {
-            brilliant: { mood: '驚艷', lines: [`${side} ${move.san}，漂亮的棄子！`] },
-            great: { mood: '關鍵', lines: [`${side} ${move.san}，這步幾乎是唯一解！`] },
-            best: { mood: 'Best', lines: [`${side} ${move.san}，引擎最佳著法`] },
-            excellent: { mood: '優秀', lines: [`${side} ${move.san}，非常接近最佳`] },
+            brilliant: { mood: '驚艷', lines: [`${side} ${move.san}，這是引擎確認有補償的正確棄子！`] },
+            great: { mood: '關鍵', lines: [`${side} ${move.san}，關鍵且幾乎唯一的好棋！`] },
+            best: { mood: '666', lines: [`${side} ${move.san}，666這輩子有了`, `${move.san} 中肯`] },
+            excellent: { mood: '優秀', lines: [`${side} ${move.san}，接近最佳`] },
             good: { mood: '中肯', lines: [`${side} ${move.san}，中肯`] },
             book: { mood: '開局理論', lines: [`${side} ${move.san}，開局庫定式`] },
-            inaccuracy: { mood: '疑問手', lines: [`${side} ${move.san}，勝率有些流失${bestHint}`] },
-            mistake: { mood: '錯著', lines: [`${side} ${move.san}，這步讓局面惡化${bestHint}`] },
-            blunder: { mood: '大漏', lines: [`閉嘴🙀😹 ${side} ${move.san} 大漏${bestHint}`] },
-            miss: { mood: '錯失機會', lines: [`${side} ${move.san}，錯過直接獲勝的機會${bestHint}`] }
+            inaccuracy: { mood: '笑哭了', lines: [`${side} ${move.san}，笑哭了${bestHint}`] },
+            mistake: { mood: '概念鳥', lines: [`${side} ${move.san}，概念鳥${bestHint}`] },
+            blunder: { mood: '閉嘴', lines: [`閉嘴🙀😹 ${side} ${move.san} 大漏${bestHint}`] },
+            miss: { mood: '錯失機會', lines: [`${side} ${move.san}，錯過直接將殺或重大得子的機會${bestHint}`] }
         };
         const cfg = pool[cls] || pool.good;
         moodEl.textContent = cfg.mood;
@@ -3078,7 +3080,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         return new SfEngine(apexEngineUrl(clean), {
             variant: clean,
             onStatus: ({ name, phase, detail }) => {
-                if (phase === 'loading' || phase === 'downloading' || phase === 'uciok') {
+                if (phase === 'loading' || phase === 'uciok') {
                     apexSetEngineState({ status: 'initializing', statusText: detail || `正在初始化 ${name}...` });
                 }
             }
@@ -3198,15 +3200,6 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         const opSeq = ++engineOpSeq;
         const target = apexGetSelectedEngine();
         engineMode = 'stockfish';
-        if (target === 'full' && typeof window.apexFullAssetCacheReady === 'function') {
-            apexSetEngineState({ status: 'initializing', statusText: '正在準備 Stockfish Full 本機快取...' });
-            try {
-                await Promise.race([
-                    window.apexFullAssetCacheReady(),
-                    new Promise(resolve => setTimeout(resolve, 2000))
-                ]);
-            } catch {}
-        }
         apexSetEngineState({
             startupTarget: target,
             active: null,
@@ -3387,7 +3380,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         sfEngine?.cancel();
         stopApex();
         state.isAnalyzingGame = false;
-        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveReview = [];
+        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveLosses = []; state.moveForced = [];
         apexSetReviewEngine(null, null);
         const c = document.getElementById('evalChartCanvas');
         c.getContext('2d').clearRect(0, 0, c.width, c.height);
@@ -3788,7 +3781,8 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         state.bestMoves = new Array(total).fill('');
         state.moveClasses = new Array(total).fill(null);
         state.positionEvals = new Array(total).fill(null);
-        state.moveReview = new Array(total).fill(null);
+        state.moveLosses = new Array(total).fill(0);
+        state.moveForced = new Array(total).fill(false);
 
         document.getElementById('reviewEngineTag').textContent = `${reviewName} • D${targetDepth}（分析中）`;
         progText.textContent = `${reviewName} 整盤分析準備中...`;
@@ -3831,15 +3825,39 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             progText.textContent = `${apexEngineName(actualVariant)}${workerHint} 分析中 ${done} / ${total}`;
         }
 
-        // WDL 優先、CP 近似作備援：每一步棋都獨立評級。
-        if (!window.ApexMoveReview || typeof window.ApexMoveReview.classifyAll !== 'function') {
-            abortAnalysis('逐步棋評分模組無法載入，請重新整理頁面');
+        // 計算 5 級著法分類與 CAPS 風格精準度
+        // 複查：可疑的著法用約 4 倍時間重算前後局面，減少誤判
+        if (engineMode === 'stockfish') {
+            const suspects = [];
+            for (let p = 1; p < total; p++) {
+                const side = state.history[p - 1].color === 'w' ? 1 : -1;
+                const drop = (cpToWinPct(state.evals[p - 1]) - cpToWinPct(state.evals[p])) * side;
+                if (drop > 4.5) suspects.push({ p, drop });
+            }
+            // 只複查失分最多的 6 步，避免長棋局在最後等太久
+            const recheck = new Set();
+            suspects.sort((a, b) => b.drop - a.drop).slice(0, 6).forEach(({ p }) => recheck.add(p - 1).add(p));
+            let checked = 0;
+            for (const i of recheck) {
+                progText.textContent = `複查關鍵局面 ${++checked} / ${recheck.size}`;
+                progBar.style.width = `${Math.round((checked / recheck.size) * 100)}%`;
+                const s = apexStrength();
+                const res = await analyzePosition(state.fens[i], { maxMs: Math.min(4000, s.review * 3), sfDepth: s.depth + 4, multipv: 2 });
+                if (run !== analysisRun || state.cancelAnalysisFlag) { state.isAnalyzingGame = false; progBox.classList.add('hidden'); return; }
+                if (res.failed || res.cancelled) continue;
+                state.evals[i] = res.cp || 0;
+                state.bestMoves[i] = res.bestUci || '';
+                state.positionEvals[i] = res;
+            }
+        }
+        if (!window.ApexMoveGrade || typeof window.ApexMoveGrade.classifyAll !== 'function') {
+            abortAnalysis('每步棋評分模組無法載入，請重新整理頁面');
             return;
         }
-        state.moveReview = await window.ApexMoveReview.classifyAll({
+        const gradeResult = await window.ApexMoveGrade.classifyAll({
             history: state.history,
             fens: state.fens,
-            positionEvals: state.positionEvals,
+            positions: state.positionEvals,
             cpToWinPct
         });
         if (run !== analysisRun || state.cancelAnalysisFlag) {
@@ -3847,18 +3865,23 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             progBox.classList.add('hidden');
             return;
         }
-        state.moveClasses = new Array(total).fill(null);
+        state.moveClasses = gradeResult.classes;
+        state.moveLosses = gradeResult.losses;
+        state.moveForced = gradeResult.forced;
+
         const wAccs = [], bAccs = [], wVols = [], bVols = [];
         for (let ply = 1; ply < total; ply++) {
-            const mv = state.history[ply - 1];
-            const review = state.moveReview[ply];
-            if (!review) continue;
-            state.moveClasses[ply] = review.class;
-            if (review.forced) continue;
-            const acc = winLossToMoveAcc(review.winLoss);
-            const vol = Math.max(0.5, Math.min(4, Math.abs((review.bestExpected * 100) - 50) < 35 ? 2.2 : 1.0));
-            if (mv.color === 'w') { wAccs.push(acc); wVols.push(vol); }
-            else { bAccs.push(acc); bVols.push(vol); }
+            const move = state.history[ply - 1];
+            const loss = state.moveLosses[ply] || 0;
+            if (state.moveForced[ply]) continue;
+            const accuracy = winLossToMoveAcc(loss);
+            const beforeEval = state.positionEvals[ply - 1];
+            const beforeWin = beforeEval?.wdl
+                ? window.ApexMoveGrade.expectedScore(beforeEval.wdl, state.fens[ply - 1], move.color) * 100
+                : (move.color === 'w' ? cpToWinPct(state.evals[ply - 1]) : 100 - cpToWinPct(state.evals[ply - 1]));
+            const volatility = Math.max(0.5, Math.min(4, Math.abs(beforeWin - 50) < 35 ? 2.2 : 1.0));
+            if (move.color === 'w') { wAccs.push(accuracy); wVols.push(volatility); }
+            else { bAccs.push(accuracy); bVols.push(volatility); }
         }
 
         const calcCaps = (accs, vols) => {
@@ -3898,7 +3921,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         document.getElementById('whiteEstRating').textContent = moved('w') < 15 ? '步數不足' : `~${est(wAcc)}`;
         document.getElementById('blackEstRating').textContent = moved('b') < 15 ? '步數不足' : `~${est(bAcc)}`;
 
-        const emptyCounts = () => Object.fromEntries(MOVE_CLASS_ORDER.map(k => [k, 0]));
+        const emptyCounts = () => Object.fromEntries(MOVE_CLASS_ORDER.map(key => [key, 0]));
         const counts = { w: emptyCounts(), b: emptyCounts() };
         for (let i = 1; i < state.moveClasses.length; i++) {
             const c = state.moveClasses[i];
@@ -3927,7 +3950,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
                 const p = i + 1;
                 if (mv.color !== color || phaseOf(p) !== id || !state.moveClasses[p]) return;
                 const side = color === 'w' ? 1 : -1;
-                const loss = state.moveReview[p] ? state.moveReview[p].winLoss : (state.moveClasses[p] === 'best' ? 0 : Math.max(0, (cpToWinPct(state.evals[p - 1]) - cpToWinPct(state.evals[p])) * side));
+                const loss = Number.isFinite(state.moveLosses[p]) ? state.moveLosses[p] : (state.moveClasses[p] === 'best' ? 0 : Math.max(0, (cpToWinPct(state.evals[p - 1]) - cpToWinPct(state.evals[p])) * side));
                 list.push(winLossToMoveAcc(loss));
             });
             return list.length ? `${(list.reduce((x, y) => x + y, 0) / list.length).toFixed(1)}（${list.length} 步）` : '-';
@@ -4073,7 +4096,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         if (headers.FEN) replay.load(headers.FEN);
         state.fens = [replay.fen()];
         for (const m of state.history) { replay.move(m); state.fens.push(replay.fen()); }
-        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveReview = [];
+        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveLosses = []; state.moveForced = [];
         state.currentPly = 0;
         apexSetReviewEngine(null, null);
 
@@ -4237,7 +4260,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
         state.chess = new Chess();
         state.history = [];
         state.fens = [state.chess.fen()];
-        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveReview = [];
+        state.evals = []; state.bestMoves = []; state.moveClasses = []; state.positionEvals = []; state.moveLosses = []; state.moveForced = [];
         state.currentPly = 0; state.gameResult = '*';
         apexSetReviewEngine(null, null);
         state.flipped = pm.mode === 'ai' && pm.playerColor === 'b';
@@ -4912,7 +4935,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 <script src="zh.js"></script>
 <script src="library.js"></script>
 <script src="v10.js"></script>
-<script src="move-review.js"></script>
+<script src="move-grade.js"></script>
 <script src="extras.js"></script>
 <script src="notes.js"></script>
 <script src="help.js"></script>
