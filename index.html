@@ -2275,7 +2275,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
 
                     <!-- 三欄式 5 級著法統計表 -->
                     <div id="moveStatsTable" class="space-y-0.5 pt-3 border-t border-[#22221f] text-xs"></div>
-                    <p id="moveGradeLegend" class="text-[10px] leading-relaxed text-[#8c8a84]">評分標準：Best ＝ 0%；Excellent ＜ 2%；Good 2–5%；Inaccuracy 5–10%；Mistake 10–20%；Blunder ＞ 20%。Brilliant ＝ 引擎確認有補償的正確棄子；Great Move ＝ 維持優勢／和局的關鍵唯一著法；Book ＝ 開局庫定式；Miss ＝ 錯過直接將殺或重大得子。</p>
+                    <p id="moveGradeLegend" class="text-[10px] leading-relaxed text-[#8c8a84]">評分標準：Best ＝ 0%；Excellent ＞ 0–＜ 2%；Good 2–＜ 5%；Inaccuracy 5–＜ 10%；Mistake 10–20%；Blunder ＞ 20%。Brilliant ＝ 引擎確認有補償的正確棄子；Great Move ＝ 維持優勢／和局的關鍵唯一著法；Book ＝ 開局庫定式；Miss ＝ 錯過直接將殺或重大得子。</p>
 
                     <!-- 四階段能力評估 -->
                     <div class="pt-3 border-t border-[#22221f] space-y-1.5">
@@ -3825,7 +3825,7 @@ button:focus-visible{outline:2px solid #81b64c;outline-offset:2px}
             progText.textContent = `${apexEngineName(actualVariant)}${workerHint} 分析中 ${done} / ${total}`;
         }
 
-        // 計算 5 級著法分類與 CAPS 風格精準度
+        // 計算十級著法分類與 CAPS 風格精準度
         // 複查：可疑的著法用約 4 倍時間重算前後局面，減少誤判
         if (engineMode === 'stockfish') {
             const suspects = [];
