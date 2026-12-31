@@ -51,7 +51,7 @@
 
   function render() {
     box.replaceChildren();
-    make('h3', '關鍵棋步', box);
+    make('h3', '關鍵錯誤', box);
     const rev = typeof window.apexGetReviewEngine === 'function' ? window.apexGetReviewEngine() : null;
     const srcName = rev?.name || (typeof window.apexEngineName === 'function' ? window.apexEngineName() : '');
     if (srcName) {
@@ -72,7 +72,7 @@
       make('span', `評估（白方視角）：${score(state.evals[i])} → ${score(state.evals[i + 1])}`, item);
       if (san(i + 1)) make('span', `對手的最佳回應：${san(i + 1)}`, item);
     });
-    if (!found) make('p', '這次分析沒有發現 Brilliant、Great Move 或重大錯失。', box);
+    if (!found) make('p', '這次分析沒有發現疑問手、錯著或漏著。', box);
   }
 
   // 掛在既有函式外層，不改分析邏輯

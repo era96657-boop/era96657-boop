@@ -13,7 +13,6 @@ class SfEngine {
     this.job = null;
     this.state = 'idle'; // 'idle' | 'loading' | 'uciok' | 'ready' | 'failed'
     this.lastError = '';
-    this.progressChannel = null;
   }
 
   getEngineName() {
@@ -49,12 +48,10 @@ class SfEngine {
         }
         if (ok) {
           this.lastError = '';
-          this._closeProgressChannel();
           this._emitStatus('ready', `${this.getEngineName()} 已通過 UCI handshake (readyok)`);
           resolve(true);
         } else {
           this.lastError = errMsg || '未知初始化錯誤';
-          this._closeProgressChannel();
           this._emitStatus('failed', this.lastError);
           this.destroy();
           resolve(false);
@@ -75,32 +72,6 @@ class SfEngine {
         return finish(false, `無法建立 Worker：${err?.message || err}`);
       }
       this.worker = w;
-
-      // Stockfish 19 Full 內建下載進度通道，可提供下載量、速度與 ETA。
-      if (this.variant === 'full' && typeof MessageChannel === 'function') {
-        try {
-          const channel = new MessageChannel();
-          this.progressChannel = channel;
-          channel.port1.onmessage = event => {
-            if (w !== this.worker || settled) return;
-            const p = event.data || {};
-            const loaded = Number(p.loaded) || 0;
-            const total = Number(p.total) || 0;
-            const percent = Number.isFinite(Number(p.percent)) && Number(p.percent) > 0
-              ? Math.min(100, Math.round(Number(p.percent) * 100))
-              : (total ? Math.min(100, Math.round(loaded / total * 100)) : 0);
-            const loadedMb = (loaded / 1048576).toFixed(1);
-            const totalMb = total ? (total / 1048576).toFixed(1) : '99.2';
-            const speed = p.speedText ? ` · ${p.speedText}` : '';
-            const eta = p.etaText ? ` · 約 ${p.etaText}` : '';
-            this._emitStatus('downloading', `${this.getEngineName()} WASM：${loadedMb} / ${totalMb} MB (${percent}%)${speed}${eta}`);
-          };
-          channel.port1.start?.();
-          w.postMessage({ progressPort: channel.port2 }, [channel.port2]);
-        } catch (err) {
-          this._closeProgressChannel();
-        }
-      }
 
       w.onerror = ev => {
         const msg = ev?.message ? `Worker 載入錯誤：${ev.message}` : 'Worker 或 WASM 載入失敗';
@@ -144,15 +115,7 @@ class SfEngine {
     return this.ready;
   }
 
-  _closeProgressChannel() {
-    const channel = this.progressChannel;
-    this.progressChannel = null;
-    if (!channel) return;
-    try { channel.port1.onmessage = null; channel.port1.close(); } catch {}
-  }
-
   destroy() {
-    this._closeProgressChannel();
     if (this.initTimer) {
       clearTimeout(this.initTimer);
       this.initTimer = null;
@@ -245,8 +208,8 @@ class SfEngine {
             if (!m) return;
             const idx = Number((l.match(/ multipv (\d+)/) || [0, 1])[1]) - 1;
             const n = Number(m[3]);
-            const wm = l.match(/wdl (\d+) (\d+) (\d+)/);
-            const wdl = wm ? { win: Number(wm[1]), draw: Number(wm[2]), loss: Number(wm[3]) } : null;
+            const wdlMatch = l.match(/wdl (\d+) (\d+) (\d+)/);
+            const wdl = wdlMatch ? { win: Number(wdlMatch[1]), draw: Number(wdlMatch[2]), loss: Number(wdlMatch[3]) } : null;
             nps = Number((l.match(/ nps (\d+)/) || [0, nps])[1]);
             nodes = Number((l.match(/ nodes (\d+)/) || [0, nodes])[1]);
             const scoreCp = sign * (m[2] === 'cp' ? n : (n > 0 ? 29000 - n : -29000 - n));
