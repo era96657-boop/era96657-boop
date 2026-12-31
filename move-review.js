@@ -31,6 +31,14 @@
     const white = Math.max(0, Math.min(1, cpToWinPct(n) / 100));
     return color === 'w' ? white : 1 - white;
   }
+  function expectedTerminal(fen, color) {
+    try {
+      const board = new Chess(fen);
+      if (!board.game_over()) return null;
+      if (board.in_checkmate()) return board.turn() === color ? 0 : 1;
+      return 0.5;
+    } catch (_) { return null; }
+  }
   function expectedForPosition(position, fen, color, cpToWinPct) {
     if (!position) return null;
     const wdl = expectedFromWdl(position.wdl || position.lines?.[0]?.wdl);
@@ -121,7 +129,8 @@
       const secondLine = lines.find(x => x !== bestLine && x.pv?.[0] !== bestUci) || lines[1] || null;
       const bestExpected = expectedForLine(bestLine, fens[ply - 1], mover, cpToWinPct)
         ?? expectedForPosition(before, fens[ply - 1], mover, cpToWinPct);
-      let actualExpected = expectedForPosition(after, fens[ply], mover, cpToWinPct);
+      const terminalExpected = expectedTerminal(fens[ply], mover);
+      let actualExpected = terminalExpected ?? expectedForPosition(after, fens[ply], mover, cpToWinPct);
       const playedLine = lines.find(x => x.pv?.[0] === playedUci);
       if (playedLine) {
         const lineScore = expectedForLine(playedLine, fens[ply - 1], mover, cpToWinPct);
@@ -182,7 +191,10 @@
         winLoss: Number(loss.toFixed(3)),
         bestExpected: Number((bestExpected ?? 0.5).toFixed(4)),
         actualExpected: Number((actualExpected ?? 0.5).toFixed(4)),
-        source: before.wdl && after.wdl ? 'wdl' : 'cp',
+        source: terminalExpected !== null ? 'terminal' : (before.wdl && after.wdl ? 'wdl' : 'cp'),
+        beforeCp: Number.isFinite(before.cp) ? before.cp : null,
+        afterCp: Number.isFinite(after.cp) ? after.cp : null,
+        afterGameOver: terminalExpected !== null,
         forced, bestUci, secondBestUci: secondLine?.pv?.[0] || '',
         secondBestGap: secondBestGap === null ? null : Number((secondBestGap * 100).toFixed(2)),
         pv: bestLine?.pv || before.pv || [], mate: mate ?? null,
@@ -194,15 +206,23 @@
   }
   function selfTest() {
     const tests = [
-      [0, 'best'], [0.05, 'best'], [0.1, 'excellent'], [1.99, 'excellent'],
+      [0, 'best'], [0.001, 'excellent'], [0.05, 'excellent'], [1.99, 'excellent'],
       [2, 'good'], [4.99, 'good'], [5, 'inaccuracy'], [9.99, 'inaccuracy'],
-      [10, 'mistake'], [20, 'mistake'], [20.01, 'blunder']
+      [10, 'mistake'], [20, 'mistake'], [20.001, 'blunder']
     ];
-    return tests.map(([loss, expected]) => ({ loss, expected, actual: gradeFromLoss(loss), passed: gradeFromLoss(loss) === expected }));
+    const results = tests.map(([loss, expected]) => ({ loss, expected, actual: gradeFromLoss(loss), passed: gradeFromLoss(loss) === expected }));
+    results.push({
+      test: 'wdl expected score',
+      expected: 0.75,
+      actual: expectedFromWdl({ win: 500, draw: 500, loss: 0 }),
+      passed: expectedFromWdl({ win: 500, draw: 500, loss: 0 }) === 0.75
+    });
+    return results;
   }
 
   const panel = document.getElementById('tabPanelReview');
   let section = null, list = null, detail = null, filter = null, summary = null, selectedPly = 0;
+  let returnPly = null, selectingReviewMove = false, originalGoToPly = null;
   function lineToSan(fen, pv) {
     if (typeof uciPvToSan !== 'function') return (pv || []).join(' ');
     return uciPvToSan(fen, pv || []);
@@ -230,7 +250,9 @@
     title.append(strong, document.createTextNode('　' + move.san + '　損失 ' + review.winLoss.toFixed(1) + '%'));
     detail.append(title);
     addDetailLine('評語', review.reason);
-    addDetailLine('評分基準', review.source === 'wdl' ? 'Stockfish WDL（勝／和／負換算預期得分率）' : 'CP 轉換的預期得分率近似值');
+    addDetailLine('評分基準', review.source === 'wdl' ? 'Stockfish WDL（勝／和／負換算預期得分率）' : (review.source === 'terminal' ? '終局規則精確計算' : 'CP 轉換的預期得分率近似值'));
+    const formatCp = cp => cp === null || cp === undefined ? '終局／無一般分數' : (Math.abs(cp) > 25000 ? (cp > 0 ? '+' : '-') + 'M' + Math.max(1, 29000 - Math.abs(cp)) : (cp > 0 ? '+' : '') + (cp / 100).toFixed(2));
+    addDetailLine('實際評估（白方視角）', formatCp(review.beforeCp) + ' → ' + (review.afterGameOver ? (review.actualExpected > 0.5 ? '勝棋終局' : (review.actualExpected < 0.5 ? '敗棋終局' : '和棋終局')) : formatCp(review.afterCp)));
     addDetailLine('最佳著法', lineToSan(state.fens[ply - 1], review.bestUci ? [review.bestUci] : []));
     addDetailLine('第二佳著法', lineToSan(state.fens[ply - 1], review.secondBestUci ? [review.secondBestUci] : []));
     addDetailLine('最佳變化', lineToSan(state.fens[ply - 1], review.pv));
@@ -238,6 +260,21 @@
     addDetailLine('實際預期得分率', (review.actualExpected * 100).toFixed(1) + '%');
     if (review.secondBestGap !== null) addDetailLine('最佳與第二佳差距', review.secondBestGap.toFixed(1) + ' 個百分點');
     if (review.forced) addDetailLine('補充', '這是唯一合法著法，不納入精準度加權。', true);
+    if (returnPly !== null) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'mr-row';
+      back.textContent = '↩ 返回原本棋步';
+      back.addEventListener('click', () => {
+        const target = returnPly;
+        returnPly = null;
+        selectedPly = 0;
+        if (originalGoToPly) originalGoToPly(target);
+        detail.classList.add('hidden');
+        updateSelection();
+      });
+      detail.append(back);
+    }
     updateSelection();
   }
   function passesFilter(review, move, value) {
@@ -271,7 +308,10 @@
       grade.textContent = (META[review.class] || META.good).label + ' · ' + review.winLoss.toFixed(1) + '%';
       row.append(san, grade);
       row.addEventListener('click', () => {
-        if (typeof window.goToPly === 'function') window.goToPly(p);
+        if (returnPly === null) returnPly = state.currentPly;
+        selectingReviewMove = true;
+        try { if (typeof window.goToPly === 'function') window.goToPly(p); }
+        finally { selectingReviewMove = false; }
         showDetails(p);
         document.getElementById('chessBoard')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
@@ -306,19 +346,20 @@
   if (typeof window.loadPgnGame === 'function') {
     const originalLoad = window.loadPgnGame;
     window.loadPgnGame = (...args) => {
-      selectedPly = 0; state.positionEvals = []; state.moveReview = [];
+      selectedPly = 0; returnPly = null; state.positionEvals = []; state.moveReview = [];
       const result = originalLoad(...args); render(); return result;
     };
   }
   if (typeof window.goToPly === 'function') {
-    const originalGoToPly = window.goToPly;
+    originalGoToPly = window.goToPly;
     window.goToPly = ply => {
       const result = originalGoToPly(ply);
+      if (!selectingReviewMove) returnPly = null;
       if (ply > 0 && state.moveReview?.[ply]) showDetails(ply);
       else { selectedPly = 0; if (detail) detail.classList.add('hidden'); updateSelection(); }
       return result;
     };
   }
-  window.ApexMoveReview = { classifyAll, gradeFromLoss, expectedFromWdl, selfTest, render, metadata: META };
+  window.ApexMoveReview = { classifyAll, gradeFromLoss, expectedFromWdl, expectedTerminal, selfTest, render, metadata: META };
   render();
 })();
