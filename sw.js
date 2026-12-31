@@ -25,18 +25,33 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (!url.pathname.endsWith('/engine/stockfish-19-single.wasm')) return;
 
-  event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request);
-    if (cached) return cached;
+  // Register the background cache task while the FetchEvent is still active.
+  let finishCacheTask;
+  const cacheTask = new Promise(resolve => { finishCacheTask = resolve; });
+  event.waitUntil(cacheTask);
 
-    const response = await fetch(request);
-    if (response.ok && response.type === 'basic') {
-      // Return the network response immediately to Stockfish while storing a clone.
-      event.waitUntil(cache.put(request, response.clone()).catch(error => {
-        console.warn('[Apex] Could not persist Stockfish Full WASM cache:', error);
-      }));
+  event.respondWith((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached) {
+        finishCacheTask();
+        return cached;
+      }
+
+      const response = await fetch(request);
+      if (response.ok && response.type === 'basic') {
+        // Store a clone in the background without delaying Stockfish's streaming compile.
+        cache.put(request, response.clone())
+          .catch(error => console.warn('[Apex] Could not persist Stockfish Full WASM cache:', error))
+          .finally(finishCacheTask);
+      } else {
+        finishCacheTask();
+      }
+      return response;
+    } catch (error) {
+      finishCacheTask();
+      throw error;
     }
-    return response;
   })());
 });
